@@ -1,0 +1,56 @@
+/**
+ * App-wide settings persisted in localStorage.
+ */
+
+import { browser } from '$app/environment'
+
+const SETTINGS_KEY = 'appSettings'
+
+export interface AppSettings {
+	/** Audio offset in milliseconds (positive = audio behind video). */
+	audioOffsetMs: number
+	/** Left panel width in pixels. */
+	leftPanelWidth: number
+	/** Timeline height in pixels. */
+	timelineHeight: number
+	/** Problems panel height in pixels. */
+	problemsPanelHeight: number
+	/** Whether the problems panel is minimized. */
+	problemsPanelMinimized: boolean
+	/** Whether the debug overlay is shown on the preview canvas. */
+	debugView: boolean
+	/** Timeline zoom in pixels per second. */
+	timelineZoom: number
+}
+
+const defaults: AppSettings = {
+	audioOffsetMs: 0,
+	leftPanelWidth: 480,
+	timelineHeight: 192,
+	problemsPanelHeight: 150,
+	problemsPanelMinimized: false,
+	debugView: false,
+	timelineZoom: 50,
+}
+
+export function loadSettings(): AppSettings {
+	if (!browser) return { ...defaults }
+	try {
+		const raw = localStorage.getItem(SETTINGS_KEY)
+		if (!raw) return { ...defaults }
+		const parsed = JSON.parse(raw) as Partial<AppSettings>
+		return { ...defaults, ...parsed }
+	} catch {
+		return { ...defaults }
+	}
+}
+
+export function saveSettings(settings: AppSettings): void {
+	if (!browser) return
+	localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+}
+
+export function resetSettings(): AppSettings {
+	if (browser) localStorage.removeItem(SETTINGS_KEY)
+	return { ...defaults }
+}

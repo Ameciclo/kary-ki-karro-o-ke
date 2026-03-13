@@ -1,0 +1,150 @@
+<script lang="ts">
+	import { onMount, onDestroy } from 'svelte'
+	import * as monaco from 'monaco-editor'
+	import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
+	import { LANGUAGE_ID } from '$lib/kary/lyrics/monarch'
+	import { getLyricLineNumberLabels } from '$lib/kary/lyrics/line-numbers'
+	import { THEME_NAME } from '$lib/kary/lyrics/theme'
+	import {
+		registerLyricsLanguage,
+		updateDiagnostics,
+		updateLayoutDiagnostics,
+	} from '$lib/kary/lyrics/language'
+	import type { LayoutIssue } from '$lib/kary/layout-issues'
+
+	interface Props {
+		value: string
+		onchange?: (value: string) => void
+		lyricsLineNumbers?: boolean
+		/** Overlay config — when provided, batch numbers appear in the gutter. */
+		overlay?: { lines: number; batch: number }
+		/** Layout issues from the renderer, pushed as Monaco diagnostics. */
+		layoutIssues?: LayoutIssue[]
+	}
+
+	let { value, onchange, lyricsLineNumbers = false, overlay, layoutIssues }: Props = $props()
+
+	let container: HTMLDivElement
+	let editor: monaco.editor.IStandaloneCodeEditor | undefined
+	let ignoreNextChange = false
+
+	function getLineNumberOptions(
+		source: string,
+	): Pick<
+		monaco.editor.IStandaloneEditorConstructionOptions,
+		'lineNumbers' | 'lineNumbersMinChars'
+	> {
+		if (!lyricsLineNumbers) {
+			return {
+				lineNumbers: 'on',
+				lineNumbersMinChars: 3,
+			}
+		}
+
+		const { labels, maxDigits } = getLyricLineNumberLabels(
+			source,
+			overlay?.lines,
+			overlay?.batch,
+			// undefined,
+		)
+
+		return {
+			lineNumbers: (lineNumber) => labels.get(lineNumber) ?? '',
+			lineNumbersMinChars: maxDigits + 2,
+		}
+	}
+
+	function updateLineNumbers(source: string) {
+		if (!editor) return
+		editor.updateOptions(getLineNumberOptions(source))
+	}
+
+	// -- Web worker setup (must run before any editor is created) ---------------
+	self.MonacoEnvironment = {
+		getWorker() {
+			return new editorWorker()
+		},
+	}
+
+	onMount(() => {
+		registerLyricsLanguage()
+
+		editor = monaco.editor.create(container, {
+			value,
+			language: LANGUAGE_ID,
+			theme: THEME_NAME,
+			automaticLayout: true,
+			minimap: { enabled: false },
+			fontSize: 14,
+			fontFamily: "'CommitMono', 'Fira Code', monospace",
+			allowVariableFonts: true,
+			lineDecorationsWidth: 0,
+			placeholder: 'Enter your lyrics here...',
+			renderLineHighlight: 'all',
+			cursorSmoothCaretAnimation: 'on',
+			scrollBeyondLastLine: false,
+			wordWrap: 'on',
+			padding: { top: 8, bottom: 8 },
+			overviewRulerLanes: 0,
+			hideCursorInOverviewRuler: true,
+			overviewRulerBorder: false,
+			scrollbar: {
+				verticalScrollbarSize: 8,
+				horizontalScrollbarSize: 8,
+			},
+			contextmenu: true,
+			fixedOverflowWidgets: true,
+			'semanticHighlighting.enabled': true,
+			...getLineNumberOptions(value),
+		})
+
+		// Initial diagnostics
+		const model = editor.getModel()
+		if (model) updateDiagnostics(model)
+
+		// Content change listener
+		editor.onDidChangeModelContent(() => {
+			if (ignoreNextChange) {
+				ignoreNextChange = false
+				return
+			}
+			const newValue = editor!.getValue()
+			updateLineNumbers(newValue)
+			onchange?.(newValue)
+
+			// Update diagnostics (debounced via requestIdleCallback)
+			const model = editor!.getModel()
+			if (model) {
+				requestIdleCallback(() => updateDiagnostics(model))
+			}
+		})
+	})
+
+	onDestroy(() => {
+		editor?.dispose()
+	})
+
+	// Sync external value changes into the editor
+	$effect(() => {
+		if (editor && value !== editor.getValue()) {
+			ignoreNextChange = true
+			editor.setValue(value)
+			updateLineNumbers(value)
+		}
+	})
+
+	$effect(() => {
+		if (!editor) return
+		updateLineNumbers(editor.getValue())
+	})
+
+	// Push layout issues as Monaco diagnostics whenever they change
+	$effect(() => {
+		const issues = layoutIssues ?? []
+		const model = editor?.getModel()
+		if (!model) return
+		updateLayoutDiagnostics(model, issues)
+	})
+</script>
+
+<div bind:this={container} class="h-full w-full"></div>

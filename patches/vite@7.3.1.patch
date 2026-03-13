@@ -1,0 +1,66 @@
+diff --git a/dist/client/client.mjs b/dist/client/client.mjs
+index 977c52719b774b2f5557852e0ba738ea143903a1..0d49cccdf673f1e8b16e93708956b586f55081ba 100644
+--- a/dist/client/client.mjs
++++ b/dist/client/client.mjs
+@@ -730,7 +730,7 @@ if (customElements && !customElements.get(overlayId)) customElements.define(over
+ 
+ //#endregion
+ //#region src/client/client.ts
+-console.debug("[vite] connecting...");
++// console.debug("[vite] connecting...");
+ const importMetaUrl = new URL(import.meta.url);
+ const serverHost = __SERVER_HOST__;
+ const socketProtocol = __HMR_PROTOCOL__ || (importMetaUrl.protocol === "https:" ? "wss" : "ws");
+@@ -807,7 +807,7 @@ const debounceReload = (time) => {
+ const pageReload = debounceReload(20);
+ const hmrClient = new HMRClient({
+ 	error: (err) => console.error("[vite]", err),
+-	debug: (...msg) => console.debug("[vite]", ...msg)
++	debug: () => {}, // (...msg) => console.debug("[vite]", ...msg)
+ }, transport, async function importUpdatedModule({ acceptedPath, timestamp, explicitImportRequired, isWithinCircularImport }) {
+ 	const [acceptedPathWithoutQuery, query] = acceptedPath.split(`?`);
+ 	const importPromise = import(
+@@ -824,7 +824,7 @@ transport.connect(createHMRHandler(handleMessage));
+ async function handleMessage(payload) {
+ 	switch (payload.type) {
+ 		case "connected":
+-			console.debug(`[vite] connected.`);
++			// console.debug(`[vite] connected.`);
+ 			break;
+ 		case "update":
+ 			await hmrClient.notifyListeners("vite:beforeUpdate", payload);
+@@ -847,7 +847,7 @@ async function handleMessage(payload) {
+ 					newLinkTag.href = new URL(newPath, el.href).href;
+ 					const removeOldEl = () => {
+ 						el.remove();
+-						console.debug(`[vite] css hot updated: ${searchUrl}`);
++						// console.debug(`[vite] css hot updated: ${searchUrl}`);
+ 						resolve();
+ 					};
+ 					newLinkTag.addEventListener("load", removeOldEl);
+@@ -969,13 +969,13 @@ function pingWorkerContentMain(socketUrl) {
+ 		port.addEventListener("message", (event) => {
+ 			const { visibility } = event.data;
+ 			visibilityManager.currentState = visibility;
+-			console.debug("[vite] new window visibility", visibility);
++			// console.debug("[vite] new window visibility", visibility);
+ 			for (const listener of visibilityManager.listeners) listener(visibility);
+ 		});
+ 		port.start();
+-		console.debug("[vite] connected from window");
++		// console.debug("[vite] connected from window");
+ 		waitForSuccessfulPingInternal(socketUrl, visibilityManager).then(() => {
+-			console.debug("[vite] ping successful");
++			// console.debug("[vite] ping successful");
+ 			try {
+ 				port.postMessage({ type: "success" });
+ 			} catch (error) {
+@@ -985,7 +985,7 @@ function pingWorkerContentMain(socketUrl) {
+ 				});
+ 			}
+ 		}, (error) => {
+-			console.debug("[vite] error happened", error);
++			// console.debug("[vite] error happened", error);
+ 			try {
+ 				port.postMessage({
+ 					type: "error",

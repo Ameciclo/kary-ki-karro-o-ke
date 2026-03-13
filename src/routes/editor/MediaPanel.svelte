@@ -1,0 +1,825 @@
+<script lang="ts">
+	import ArrowDownIcon from 'phosphor-svelte/lib/ArrowDownIcon'
+	import ArrowUpIcon from 'phosphor-svelte/lib/ArrowUpIcon'
+	import EyeIcon from 'phosphor-svelte/lib/EyeIcon'
+	import EyeSlashIcon from 'phosphor-svelte/lib/EyeSlashIcon'
+	import ImageIcon from 'phosphor-svelte/lib/ImageIcon'
+	import MusicNotesIcon from 'phosphor-svelte/lib/MusicNotesIcon'
+	import PlusIcon from 'phosphor-svelte/lib/PlusIcon'
+	import PlayIcon from 'phosphor-svelte/lib/PlayIcon'
+	import StopIcon from 'phosphor-svelte/lib/StopIcon'
+	import TrashIcon from 'phosphor-svelte/lib/TrashIcon'
+	import VideoIcon from 'phosphor-svelte/lib/VideoIcon'
+	import toast from 'svelte-french-toast'
+	import { defaultColorLayer, defaultGradientLayer } from '$lib/kary/defaults'
+	import type { BackgroundLayer } from '$lib/kary/kary'
+	import {
+		addMediaFile,
+		editorState,
+		markDirty,
+		moveLayer,
+		removeAudio,
+		removeLayer,
+		toggleAudioEnabled,
+		toggleLayerEnabled,
+	} from './state.svelte'
+
+	let fileInput = $state<HTMLInputElement>()
+	let previewUrl = $state<string | null>(null)
+	let previewType = $state<'audio' | 'video' | null>(null)
+	let previewKey = $state<string | null>(null)
+	let audioPreview = $state<HTMLAudioElement>()
+	let videoPreview = $state<HTMLVideoElement>()
+	let uploading = $state(false)
+
+	// Drag-and-drop state
+	let dragIndex = $state<number | null>(null)
+
+	function formatBytes(bytes: number): string {
+		if (bytes === 0) return '0 B'
+		const k = 1024
+		const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
+		const i = Math.floor(Math.log(bytes) / Math.log(k))
+		return parseFloat((bytes / k ** i).toFixed(2)) + ' ' + sizes[i]
+	}
+
+	function getFileSize(path: string): number | null {
+		const file = editorState.mediaFiles.get(path)
+		return file ? file.size : null
+	}
+
+	function togglePreview(key: string, path: string, type: 'audio' | 'video') {
+		if (previewKey === key) {
+			stopPreview()
+			return
+		}
+
+		stopPreview()
+
+		const file = editorState.mediaFiles.get(path)
+		if (!file) return
+
+		previewUrl = URL.createObjectURL(file)
+		previewType = type
+		previewKey = key
+	}
+
+	function stopPreview() {
+		if (previewUrl) URL.revokeObjectURL(previewUrl)
+		if (audioPreview) {
+			audioPreview.pause()
+			audioPreview.src = ''
+		}
+		if (videoPreview) {
+			videoPreview.pause()
+			videoPreview.src = ''
+		}
+		previewUrl = null
+		previewType = null
+		previewKey = null
+	}
+
+	async function handleFiles(fileList: FileList) {
+		uploading = true
+		const skipped: string[] = []
+
+		for (const file of fileList) {
+			if (
+				!file.type.startsWith('audio/') &&
+				!file.type.startsWith('video/') &&
+				!file.type.startsWith('image/')
+			) {
+				skipped.push(file.name)
+				continue
+			}
+			await addMediaFile(file)
+		}
+
+		uploading = false
+
+		if (skipped.length) {
+			toast.error(`Skipped unsupported files: ${skipped.join(', ')}`)
+		}
+	}
+
+	function addColorLayer() {
+		if (!editorState.project) return
+		editorState.project.layers.push({ ...defaultColorLayer })
+		markDirty()
+	}
+
+	function addGradientLayer() {
+		if (!editorState.project) return
+		editorState.project.layers.push({ ...defaultGradientLayer })
+		markDirty()
+	}
+
+	function handleDragStart(index: number) {
+		dragIndex = index
+	}
+
+	function handleDragOver(e: DragEvent, index: number) {
+		e.preventDefault()
+		if (dragIndex === null || dragIndex === index) return
+		moveLayer(dragIndex, index)
+		dragIndex = index
+	}
+
+	function handleDragEnd() {
+		dragIndex = null
+	}
+
+	function layerLabel(layer: BackgroundLayer): string {
+		switch (layer.kind) {
+			case 'color':
+				return 'Color'
+			case 'gradient':
+				return 'Gradient'
+			case 'video':
+				return layer.name || 'Video'
+			case 'image':
+				return layer.name || 'Image'
+		}
+	}
+</script>
+
+<div class="p-4">
+	<h2 class="mb-3 text-lg font-semibold text-zinc-50">Media</h2>
+
+	{#if editorState.project}
+		<div class="space-y-4">
+			<!-- ============================================================ -->
+			<!-- Background Layers -->
+			<!-- ============================================================ -->
+			<fieldset class="space-y-2">
+				<legend class="text-sm font-medium text-zinc-300">Layers</legend>
+				<p class="text-xs text-zinc-500">Bottom-to-top compositing order</p>
+
+				{#each editorState.project.layers as layer, i (i)}
+					{@const size = 'path' in layer && getFileSize(layer.path)}
+
+					<div
+						class="rounded bg-zinc-800 px-3 py-2 {'enabled' in layer && !layer.enabled
+							? 'opacity-50'
+							: ''}"
+					>
+						<!-- Layer header row -->
+						<div class="flex items-center gap-2">
+							{#if layer.kind === 'color'}
+								<div
+									class="size-5 shrink-0 rounded border border-zinc-600"
+									style="background-color: {layer.color}"
+								></div>
+							{:else if layer.kind === 'gradient'}
+								<div
+									class="size-5 shrink-0 rounded border border-zinc-600"
+									style="background: linear-gradient({layer.direction}deg, {layer.color1}, {layer.color2})"
+								></div>
+							{:else if layer.kind === 'video'}
+								<VideoIcon class="size-5 shrink-0 text-zinc-400" weight="bold" />
+							{:else if layer.kind === 'image'}
+								<ImageIcon class="size-5 shrink-0 text-zinc-400" weight="bold" />
+							{/if}
+
+							<div class="min-w-0 flex-1">
+								<p class="truncate text-sm text-zinc-200">{layerLabel(layer)}</p>
+								{#if typeof size === 'number'}
+									<p class="text-xs text-zinc-500">{formatBytes(size)}</p>
+								{/if}
+							</div>
+
+							<div class="flex shrink-0 items-center gap-1">
+								<!-- Move up -->
+								{#if i > 0}
+									<button
+										class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
+										title="Move up"
+										onclick={() => moveLayer(i, i - 1)}
+									>
+										<ArrowUpIcon class="size-4" weight="bold" />
+									</button>
+								{/if}
+								<!-- Move down -->
+								{#if i < editorState.project!.layers.length - 1}
+									<button
+										class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
+										title="Move down"
+										onclick={() => moveLayer(i, i + 1)}
+									>
+										<ArrowDownIcon class="size-4" weight="bold" />
+									</button>
+								{/if}
+								<!-- Enable/disable for video/image layers -->
+								{#if 'enabled' in layer}
+									<button
+										class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
+										title={layer.enabled ? 'Disable' : 'Enable'}
+										onclick={() => toggleLayerEnabled(i)}
+									>
+										{#if layer.enabled}
+											<EyeIcon class="size-4" weight="bold" />
+										{:else}
+											<EyeSlashIcon class="size-4" weight="bold" />
+										{/if}
+									</button>
+								{/if}
+								<!-- Preview for video -->
+								{#if layer.kind === 'video'}
+									<button
+										class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
+										title={previewKey === `layer-${i}` ? 'Stop preview' : 'Preview'}
+										onclick={() => togglePreview(`layer-${i}`, layer.path, 'video')}
+									>
+										{#if previewKey === `layer-${i}`}
+											<StopIcon class="size-4" weight="bold" />
+										{:else}
+											<PlayIcon class="size-4" weight="bold" />
+										{/if}
+									</button>
+								{/if}
+								<!-- Remove -->
+								<button
+									class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-red-400"
+									title="Remove layer"
+									onclick={() => {
+										if (previewKey === `layer-${i}`) stopPreview()
+										removeLayer(i)
+									}}
+								>
+									<TrashIcon class="size-4" weight="bold" />
+								</button>
+							</div>
+						</div>
+
+						<!-- Layer-specific controls -->
+						<div class="mt-2 space-y-2">
+							{#if layer.kind === 'color'}
+								<!-- Color picker -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Color</span>
+									<input
+										type="color"
+										class="h-7 w-7 shrink-0 cursor-pointer rounded border border-zinc-600 bg-zinc-800"
+										value={layer.color}
+										oninput={(e) => {
+											layer.color = e.currentTarget.value
+											markDirty()
+										}}
+									/>
+									<input
+										type="text"
+										class="block w-full rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.color}
+										oninput={(e) => {
+											layer.color = e.currentTarget.value
+											markDirty()
+										}}
+									/>
+								</label>
+								<!-- Backdrop blur -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Blur</span>
+									<input
+										type="range"
+										min="0"
+										max="50"
+										step="1"
+										class="flex-1"
+										value={layer.backdropBlur}
+										oninput={(e) => {
+											layer.backdropBlur = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<input
+										type="number"
+										min="0"
+										max="50"
+										step="1"
+										class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.backdropBlur}
+										oninput={(e) => {
+											layer.backdropBlur = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+								</label>
+							{:else if layer.kind === 'gradient'}
+								<!-- Color 1 -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Color 1</span>
+									<input
+										type="color"
+										class="h-7 w-7 shrink-0 cursor-pointer rounded border border-zinc-600 bg-zinc-800"
+										value={layer.color1}
+										oninput={(e) => {
+											layer.color1 = e.currentTarget.value
+											markDirty()
+										}}
+									/>
+									<input
+										type="text"
+										class="block w-full rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.color1}
+										oninput={(e) => {
+											layer.color1 = e.currentTarget.value
+											markDirty()
+										}}
+									/>
+								</label>
+								<!-- Color 2 -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Color 2</span>
+									<input
+										type="color"
+										class="h-7 w-7 shrink-0 cursor-pointer rounded border border-zinc-600 bg-zinc-800"
+										value={layer.color2}
+										oninput={(e) => {
+											layer.color2 = e.currentTarget.value
+											markDirty()
+										}}
+									/>
+									<input
+										type="text"
+										class="block w-full rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.color2}
+										oninput={(e) => {
+											layer.color2 = e.currentTarget.value
+											markDirty()
+										}}
+									/>
+								</label>
+								<!-- Direction -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Angle</span>
+									<input
+										type="range"
+										min="0"
+										max="360"
+										step="1"
+										class="flex-1"
+										value={layer.direction}
+										oninput={(e) => {
+											layer.direction = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<input
+										type="number"
+										min="0"
+										max="360"
+										step="1"
+										class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.direction}
+										oninput={(e) => {
+											layer.direction = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+								</label>
+								<!-- Stop positions -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Stop 1</span>
+									<input
+										type="range"
+										min="0"
+										max="1"
+										step="0.01"
+										class="flex-1"
+										value={layer.stop1}
+										oninput={(e) => {
+											layer.stop1 = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<input
+										type="number"
+										min="0"
+										max="1"
+										step="0.01"
+										class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.stop1}
+										oninput={(e) => {
+											layer.stop1 = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+								</label>
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Stop 2</span>
+									<input
+										type="range"
+										min="0"
+										max="1"
+										step="0.01"
+										class="flex-1"
+										value={layer.stop2}
+										oninput={(e) => {
+											layer.stop2 = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<input
+										type="number"
+										min="0"
+										max="1"
+										step="0.01"
+										class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.stop2}
+										oninput={(e) => {
+											layer.stop2 = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+								</label>
+								<!-- Backdrop blur -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Blur</span>
+									<input
+										type="range"
+										min="0"
+										max="50"
+										step="1"
+										class="flex-1"
+										value={layer.backdropBlur}
+										oninput={(e) => {
+											layer.backdropBlur = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<input
+										type="number"
+										min="0"
+										max="50"
+										step="1"
+										class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.backdropBlur}
+										oninput={(e) => {
+											layer.backdropBlur = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+								</label>
+							{:else if layer.kind === 'video'}
+								<!-- Volume -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Volume</span>
+									<input
+										type="range"
+										min="0"
+										max="1"
+										step="0.01"
+										class="flex-1"
+										value={layer.volume}
+										oninput={(e) => {
+											layer.volume = Number(e.currentTarget.value)
+											const el = editorState.videoElements.get(layer.path)
+											if (el) el.volume = layer.volume
+											markDirty()
+										}}
+									/>
+									<input
+										type="number"
+										min="0"
+										max="1"
+										step="0.01"
+										class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.volume}
+										oninput={(e) => {
+											layer.volume = Number(e.currentTarget.value)
+											const el = editorState.videoElements.get(layer.path)
+											if (el) el.volume = layer.volume
+											markDirty()
+										}}
+									/>
+								</label>
+								<!-- Start time -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Start time</span>
+									<input
+										type="number"
+										step="0.1"
+										class="w-20 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.startTime}
+										oninput={(e) => {
+											layer.startTime = Number(e.currentTarget.value)
+											editorState.videoStartTimes.set(layer.path, layer.startTime)
+											markDirty()
+										}}
+									/>
+									<span class="text-xs text-zinc-500">s</span>
+								</label>
+							{:else if layer.kind === 'image'}
+								<!-- Scale -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Scale</span>
+									<input
+										type="range"
+										min="0.01"
+										max="3"
+										step="0.01"
+										class="flex-1"
+										value={layer.scale}
+										oninput={(e) => {
+											layer.scale = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<input
+										type="number"
+										min="0.01"
+										max="10"
+										step="0.01"
+										class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.scale}
+										oninput={(e) => {
+											layer.scale = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+								</label>
+								<!-- X offset -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">X</span>
+									<input
+										type="range"
+										min="-960"
+										max="960"
+										step="1"
+										class="flex-1"
+										value={layer.x}
+										oninput={(e) => {
+											layer.x = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<input
+										type="number"
+										step="1"
+										class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.x}
+										oninput={(e) => {
+											layer.x = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+								</label>
+								<!-- Y offset -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Y</span>
+									<input
+										type="range"
+										min="-540"
+										max="540"
+										step="1"
+										class="flex-1"
+										value={layer.y}
+										oninput={(e) => {
+											layer.y = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<input
+										type="number"
+										step="1"
+										class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.y}
+										oninput={(e) => {
+											layer.y = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+								</label>
+								<!-- Rotation -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Rotate</span>
+									<input
+										type="range"
+										min="0"
+										max="360"
+										step="1"
+										class="flex-1"
+										value={layer.rotation}
+										oninput={(e) => {
+											layer.rotation = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<input
+										type="number"
+										min="0"
+										max="360"
+										step="1"
+										class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.rotation}
+										oninput={(e) => {
+											layer.rotation = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+								</label>
+								{@const size = getFileSize(layer.path)}
+								{#if size != null}
+									<p class="text-xs text-zinc-500">{formatBytes(size)}</p>
+								{/if}
+							{/if}
+
+							<!-- Opacity (all layers) -->
+							<label class="flex items-center gap-2">
+								<span class="w-16 text-xs text-zinc-400">Opacity</span>
+								<input
+									type="range"
+									min="0"
+									max="1"
+									step="0.01"
+									class="flex-1"
+									value={layer.opacity}
+									oninput={(e) => {
+										layer.opacity = Number(e.currentTarget.value)
+										markDirty()
+									}}
+								/>
+								<input
+									type="number"
+									min="0"
+									max="1"
+									step="0.01"
+									class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+									value={layer.opacity}
+									oninput={(e) => {
+										layer.opacity = Number(e.currentTarget.value)
+										markDirty()
+									}}
+								/>
+							</label>
+						</div>
+					</div>
+				{/each}
+
+				{#if editorState.project.layers.length === 0}
+					<p class="text-sm text-zinc-500">No layers. Add a background to get started.</p>
+				{/if}
+
+				<!-- Add layer buttons -->
+				<div class="flex gap-2">
+					<button
+						class="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded bg-zinc-700 px-2 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-600"
+						onclick={addColorLayer}
+					>
+						<PlusIcon class="size-3" weight="bold" />
+						Color
+					</button>
+					<button
+						class="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded bg-zinc-700 px-2 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-600"
+						onclick={addGradientLayer}
+					>
+						<PlusIcon class="size-3" weight="bold" />
+						Gradient
+					</button>
+				</div>
+			</fieldset>
+
+			<!-- ============================================================ -->
+			<!-- Audio Tracks -->
+			<!-- ============================================================ -->
+			<fieldset class="space-y-2">
+				<legend class="text-sm font-medium text-zinc-300">Audio</legend>
+
+				{#each editorState.project.audio as entry, i (i)}
+					{@const size = getFileSize(entry.path)}
+					<div class="rounded bg-zinc-800 px-3 py-2 {!entry.enabled ? 'opacity-50' : ''}">
+						<div class="flex items-center gap-2">
+							<MusicNotesIcon class="size-5 shrink-0 text-zinc-400" weight="bold" />
+
+							<div class="min-w-0 flex-1">
+								<p class="truncate text-sm text-zinc-200">{entry.name || entry.path}</p>
+								{#if size != null}
+									<p class="text-xs text-zinc-500">{formatBytes(size)}</p>
+								{/if}
+							</div>
+
+							<div class="flex shrink-0 items-center gap-1">
+								<!-- Preview -->
+								<button
+									class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
+									title={previewKey === `audio-${i}` ? 'Stop preview' : 'Preview'}
+									onclick={() => togglePreview(`audio-${i}`, entry.path, 'audio')}
+								>
+									{#if previewKey === `audio-${i}`}
+										<StopIcon class="size-4" weight="bold" />
+									{:else}
+										<PlayIcon class="size-4" weight="bold" />
+									{/if}
+								</button>
+
+								<!-- Enable/disable -->
+								<button
+									class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
+									title={entry.enabled ? 'Disable' : 'Enable'}
+									onclick={() => toggleAudioEnabled(i)}
+								>
+									{#if entry.enabled}
+										<EyeIcon class="size-4" weight="bold" />
+									{:else}
+										<EyeSlashIcon class="size-4" weight="bold" />
+									{/if}
+								</button>
+
+								<!-- Remove -->
+								<button
+									class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-red-400"
+									title="Remove"
+									onclick={() => {
+										if (previewKey === `audio-${i}`) stopPreview()
+										removeAudio(i)
+									}}
+								>
+									<TrashIcon class="size-4" weight="bold" />
+								</button>
+							</div>
+						</div>
+
+						<!-- Volume slider -->
+						<label class="mt-2 flex items-center gap-2">
+							<span class="w-16 text-xs text-zinc-400">Volume</span>
+							<input
+								type="range"
+								min="0"
+								max="1"
+								step="0.01"
+								class="flex-1"
+								value={entry.volume}
+								oninput={(e) => {
+									entry.volume = Number(e.currentTarget.value)
+									const el = editorState.audioElements.get(entry.path)
+									if (el) el.volume = entry.volume
+									markDirty()
+								}}
+							/>
+							<input
+								type="number"
+								min="0"
+								max="1"
+								step="0.01"
+								class="w-14 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+								value={entry.volume}
+								oninput={(e) => {
+									entry.volume = Number(e.currentTarget.value)
+									const el = editorState.audioElements.get(entry.path)
+									if (el) el.volume = entry.volume
+									markDirty()
+								}}
+							/>
+						</label>
+
+						<!-- Inline preview player -->
+						{#if previewKey === `audio-${i}` && previewUrl}
+							<div class="mt-2 rounded border border-zinc-700 bg-zinc-900 p-2">
+								<audio bind:this={audioPreview} src={previewUrl} controls class="w-full" autoplay
+								></audio>
+							</div>
+						{/if}
+					</div>
+				{/each}
+
+				{#if editorState.project.audio.length === 0}
+					<p class="text-sm text-zinc-500">No audio tracks.</p>
+				{/if}
+			</fieldset>
+
+			<!-- Inline video preview -->
+			{#if previewType === 'video' && previewUrl}
+				<div class="rounded border border-zinc-700 bg-zinc-900 p-2">
+					<video bind:this={videoPreview} src={previewUrl} controls class="w-full rounded" autoplay>
+						<track kind="captions" />
+					</video>
+				</div>
+			{/if}
+
+			<!-- Add media file -->
+			<input
+				type="file"
+				accept="audio/*,video/*,image/*"
+				multiple
+				class="hidden"
+				bind:this={fileInput}
+				onchange={(e) => {
+					const fl = e.currentTarget.files
+					if (fl?.length) handleFiles(fl)
+					e.currentTarget.value = ''
+				}}
+			/>
+
+			<button
+				class="flex w-full cursor-pointer items-center justify-center gap-2 rounded bg-zinc-700 px-3 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-zinc-600 disabled:cursor-not-allowed disabled:opacity-50"
+				disabled={uploading}
+				onclick={() => fileInput?.click()}
+			>
+				<PlusIcon class="size-4" weight="bold" />
+				{uploading ? 'Uploading...' : 'Add media file'}
+			</button>
+		</div>
+	{:else}
+		<p class="text-zinc-500">No project loaded.</p>
+	{/if}
+</div>

@@ -1,0 +1,8 @@
+{
+	"files.associations": {
+		"*.css": "tailwindcss"
+	},
+	"tailwindCSS.classFunctions": ["clsx"],
+	"editor.defaultFormatter": "esbenp.prettier-vscode",
+	"biome.enabled": false
+}

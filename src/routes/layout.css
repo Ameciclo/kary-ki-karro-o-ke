@@ -1,0 +1,64 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+@import '@fontsource/source-sans-pro';
+
+@font-face {
+	font-family: 'CommitMono';
+	src: url('$assets/font/CommitMono.woff2') format('woff2') tech('variations');
+	font-weight: 200 700;
+	font-feature-settings:
+		'cv02', 'cv06', 'cv08', 'cv09', 'cv11', 'ss01', 'ss02', 'ss03', 'ss04', 'ss05';
+}
+
+@theme {
+	--font-sans: 'Source Sans Pro', sans-serif;
+	--font-mono: 'CommitMono', 'Fira Code', monospace;
+}
+
+@custom-variant component (:where(&));
+
+body {
+	@apply bg-zinc-900 font-sans text-zinc-300;
+}
+
+main {
+	@apply min-h-screen;
+}
+
+dialog::backdrop {
+	background-color: rgba(0, 0, 0, 0);
+	backdrop-filter: blur(0px);
+	transition:
+		display 0.2s allow-discrete,
+		overlay 0.2s allow-discrete,
+		backdrop-filter 0.2s,
+		background-color 0.2s;
+}
+
+dialog:open::backdrop {
+	background-color: rgba(0, 0, 0, 0.5);
+	backdrop-filter: blur(2px);
+	@starting-style {
+		background-color: rgba(0, 0, 0, 0);
+		backdrop-filter: blur(0px);
+	}
+}
+
+dialog {
+	opacity: 0;
+	transform: scale(0.9);
+	transition:
+		opacity 0.2s ease-out,
+		transform 0.2s ease-out,
+		overlay 0.2s ease-out allow-discrete,
+		display 0.2s ease-out allow-discrete;
+}
+
+dialog:open {
+	opacity: 1;
+	transform: scale(1);
+	@starting-style {
+		opacity: 0;
+		transform: scale(0.9);
+	}
+}
