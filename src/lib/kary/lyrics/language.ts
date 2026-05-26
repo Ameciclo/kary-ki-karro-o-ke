@@ -9,7 +9,7 @@
 //   - Semantic token highlighting (colors, command-aware refinements)
 
 import * as monaco from 'monaco-editor'
-import type { Diagnostic, LyricsDocument, LyricsNode } from './ast'
+import type { CommandNode, Diagnostic, LyricsDocument, LyricsNode } from './ast'
 import type { LayoutIssue } from '../layout-issues'
 import { lookupCommand, validateDocument, COMMANDS } from './commands'
 import { LANGUAGE_ID, monarchLanguage, languageConfiguration } from './monarch'
@@ -190,14 +190,44 @@ export function updateLayoutDiagnostics(
 // Hover provider
 // ---------------------------------------------------------------------------
 
-function nodeAtLine(nodes: LyricsNode[], lineNumber: number): LyricsNode | undefined {
-	return nodes.find((n) => n.range.start.line === lineNumber)
+/**
+ * Find the most specific node at a given Monaco position. For lyric lines this
+ * descends into inline commands and inline comments so hover lights up on the
+ * mid-line construct rather than the enclosing lyric line.
+ */
+function nodeAtPosition(
+	nodes: LyricsNode[],
+	lineNumber: number,
+	column: number,
+): CommandNode | LyricsNode | undefined {
+	for (const n of nodes) {
+		if (n.range.start.line > lineNumber || n.range.end.line < lineNumber) continue
+		if (n.type === 'lyric') {
+			for (const seg of n.segments) {
+				if (seg.type === 'text') continue
+				const r = seg.range
+				if (r.start.line !== lineNumber && r.end.line !== lineNumber) continue
+				// Monaco columns are 1-based; AST columns are 0-based.
+				const startCol = r.start.column + 1
+				const endCol = r.end.column + 1
+				if (column >= startCol && column <= endCol) {
+					if (seg.type === 'command') return seg
+					// inline-comment falls through to the lyric-line hover behavior
+					return n
+				}
+			}
+			if (n.range.start.line === lineNumber) return n
+			continue
+		}
+		if (n.range.start.line === lineNumber) return n
+	}
+	return undefined
 }
 
 const hoverProvider: monaco.languages.HoverProvider = {
 	provideHover(model, position) {
 		const doc = getParsed(model)
-		const node = nodeAtLine(doc.nodes, position.lineNumber)
+		const node = nodeAtPosition(doc.nodes, position.lineNumber, position.column)
 		if (!node) return null
 
 		if (node.type === 'command') {
@@ -314,60 +344,121 @@ const semanticTokensProvider: monaco.languages.DocumentSemanticTokensProvider = 
 
 	provideDocumentSemanticTokens(model) {
 		const doc = getParsed(model)
-		const data: number[] = []
-		let prevLine = 0
-		let prevChar = 0
 
-		function push(line: number, char: number, length: number, tokenType: number, tokenMod: number) {
-			data.push(
-				line - prevLine,
-				line === prevLine ? char - prevChar : char,
-				length,
-				tokenType,
-				tokenMod,
-			)
-			prevLine = line
-			prevChar = char
+		interface RawTok {
+			line: number
+			char: number
+			length: number
+			type: number
+			mod: number
+		}
+		const raw: RawTok[] = []
+
+		function addCommand(cmd: CommandNode): void {
+			const line = cmd.nameRange.start.line - 1
+			const nameLen = cmd.nameRange.end.column - cmd.nameRange.start.column
+			if (nameLen > 0) {
+				raw.push({
+					line,
+					char: cmd.nameRange.start.column,
+					length: nameLen,
+					type: 1 /* keyword */,
+					mod: 0,
+				})
+			}
+			for (const arg of cmd.args) {
+				const aLine = arg.range.start.line - 1
+				const aLen = arg.range.end.column - arg.range.start.column
+				let typeIdx: number | undefined
+				switch (arg.kind) {
+					case 'color':
+						typeIdx = 7 /* enumMember */
+						break
+					case 'number':
+						typeIdx = 3 /* number */
+						break
+					case 'string':
+						typeIdx = 2 /* string */
+						break
+					case 'ident':
+						typeIdx = isColor(arg.value) ? 7 /* enumMember */ : 5 /* variable */
+						break
+				}
+				if (typeIdx != null && aLen > 0) {
+					raw.push({
+						line: aLine,
+						char: arg.range.start.column,
+						length: aLen,
+						type: typeIdx,
+						mod: 0,
+					})
+				}
+			}
 		}
 
 		for (const node of doc.nodes) {
 			if (node.type === 'section') {
-				// Highlight section name as type.declaration
-				const line = node.nameRange.start.line - 1 // 0-based for semantic tokens
-				push(line, node.nameRange.start.column, node.name.length, 4 /* type */, 1 /* declaration */)
+				raw.push({
+					line: node.nameRange.start.line - 1,
+					char: node.nameRange.start.column,
+					length: node.nameRange.end.column - node.nameRange.start.column,
+					type: 4 /* type */,
+					mod: 1 /* declaration */,
+				})
+				continue
 			}
-
 			if (node.type === 'command') {
-				// Command name → keyword
-				const line = node.nameRange.start.line - 1
-				const nameLen = node.nameRange.end.column - node.nameRange.start.column
-				push(line, node.nameRange.start.column, nameLen, 1 /* keyword */, 0)
-
-				// Arguments
-				for (const arg of node.args) {
-					const aLine = arg.range.start.line - 1
-					const aLen = arg.range.end.column - arg.range.start.column
-					switch (arg.kind) {
-						case 'color':
-							push(aLine, arg.range.start.column, aLen, 7 /* enumMember */, 0)
-							break
-						case 'number':
-							push(aLine, arg.range.start.column, aLen, 3 /* number */, 0)
-							break
-						case 'string':
-							push(aLine, arg.range.start.column, aLen, 2 /* string */, 0)
-							break
-						case 'ident':
-							// Check if it's a color name used as ident
-							if (isColor(arg.value)) {
-								push(aLine, arg.range.start.column, aLen, 7 /* enumMember */, 0)
-							} else {
-								push(aLine, arg.range.start.column, aLen, 5 /* variable */, 0)
-							}
-							break
+				addCommand(node)
+				continue
+			}
+			if (node.type === 'comment') {
+				const r = node.range
+				if (r.start.line === r.end.line) {
+					raw.push({
+						line: r.start.line - 1,
+						char: r.start.column,
+						length: r.end.column - r.start.column,
+						type: 0 /* comment */,
+						mod: 0,
+					})
+				}
+				continue
+			}
+			if (node.type === 'lyric') {
+				for (const seg of node.segments) {
+					if (seg.type === 'command') {
+						addCommand(seg)
+					} else if (seg.type === 'inline-comment') {
+						const r = seg.range
+						if (r.start.line === r.end.line) {
+							raw.push({
+								line: r.start.line - 1,
+								char: r.start.column,
+								length: r.end.column - r.start.column,
+								type: 0 /* comment */,
+								mod: 0,
+							})
+						}
 					}
 				}
 			}
+		}
+
+		raw.sort((a, b) => (a.line === b.line ? a.char - b.char : a.line - b.line))
+
+		const data: number[] = []
+		let prevLine = 0
+		let prevChar = 0
+		for (const t of raw) {
+			data.push(
+				t.line - prevLine,
+				t.line === prevLine ? t.char - prevChar : t.char,
+				t.length,
+				t.type,
+				t.mod,
+			)
+			prevLine = t.line
+			prevChar = t.char
 		}
 
 		return {

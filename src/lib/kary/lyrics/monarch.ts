@@ -21,12 +21,12 @@ export const monarchLanguage: monaco.languages.IMonarchLanguage = {
 			// Blank lines
 			[/^\s*$/, 'text.blank'],
 
-			// Comments: // ...
+			// Comments: // ... (line-leading or trailing)
 			[/^\s*\/\/.*$/, 'comment'],
 			[/\/\/.*$/, 'comment'],
 
-			// Bracket lines: [...]
-			[/^\s*\[/, { token: 'delimiter.bracket', next: '@bracket' }],
+			// Bracket: [...] — line-leading or inline within lyric text
+			[/\[/, { token: 'delimiter.bracket', next: '@bracket' }],
 
 			// Escape sequences in lyric text
 			[/@escapes/, 'string.escape'],

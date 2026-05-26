@@ -205,13 +205,29 @@ export function validateCommand(node: CommandNode): Diagnostic[] {
 
 /**
  * Validate an entire parsed lyrics document.
- * Returns all diagnostics across every command node.
+ * Returns all diagnostics across every command node, including inline commands
+ * found within lyric lines. Inline `break`/`batchbreak` produce a warning.
  */
 export function validateDocument(nodes: LyricsNode[]): Diagnostic[] {
 	const diagnostics: Diagnostic[] = []
 	for (const node of nodes) {
 		if (node.type === 'command') {
 			diagnostics.push(...validateCommand(node))
+			continue
+		}
+		if (node.type === 'lyric') {
+			for (const seg of node.segments) {
+				if (seg.type !== 'command') continue
+				diagnostics.push(...validateCommand(seg))
+				if (seg.name === 'break' || seg.name === 'batchbreak') {
+					diagnostics.push({
+						message: `\`${seg.name}\` is only meaningful between lyric lines; it has no effect when placed inline.`,
+						range: seg.nameRange,
+						severity: 'warning',
+						code: 'break-inside-lyric',
+					})
+				}
+			}
 		}
 	}
 	return diagnostics

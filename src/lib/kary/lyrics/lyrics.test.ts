@@ -46,11 +46,15 @@ describe('parseLyrics', () => {
 	it('allows inline comments after commands', () => {
 		const doc = parseLyrics('[singer Alice] // switch singer')
 		expect(doc.errors).toEqual([])
-		expect(doc.nodes).toHaveLength(1)
+		expect(doc.nodes).toHaveLength(2)
 		expect(doc.nodes[0].type).toBe('command')
 		if (doc.nodes[0].type === 'command') {
 			expect(doc.nodes[0].name).toBe('singer')
 			expect(doc.nodes[0].args[0]).toMatchObject({ kind: 'ident', value: 'Alice' })
+		}
+		expect(doc.nodes[1].type).toBe('comment')
+		if (doc.nodes[1].type === 'comment') {
+			expect(doc.nodes[1].text).toBe('switch singer')
 		}
 	})
 
@@ -172,13 +176,17 @@ describe('parseLyrics', () => {
 		}
 	})
 
-	it('reports error on unclosed brackets', () => {
+	it('reports error on unclosed brackets but still parses the command', () => {
 		const doc = parseLyrics('[singer Alice')
-		expect(doc.errors).toHaveLength(1)
+		expect(doc.errors.length).toBeGreaterThanOrEqual(1)
 		expect(doc.errors[0].message).toContain('Unclosed bracket')
-		// Should recover as lyric line
+		// Best-effort recovery: emit a degraded CommandNode.
 		expect(doc.nodes).toHaveLength(1)
-		expect(doc.nodes[0].type).toBe('lyric')
+		expect(doc.nodes[0].type).toBe('command')
+		if (doc.nodes[0].type === 'command') {
+			expect(doc.nodes[0].name).toBe('singer')
+			expect(doc.nodes[0].args[0]).toMatchObject({ kind: 'ident', value: 'Alice' })
+		}
 	})
 
 	it('reports error on unterminated string', () => {
@@ -238,6 +246,116 @@ describe('parseLyrics', () => {
 			expect(node.name).toBe('singer')
 		}
 	})
+
+	// -------------------------------------------------------------------------
+	// Inline commands / comments
+	// -------------------------------------------------------------------------
+
+	it('parses an inline command inside a lyric line', () => {
+		const doc = parseLyrics('Hello [color red] world')
+		expect(doc.errors).toEqual([])
+		expect(doc.nodes).toHaveLength(1)
+		const node = doc.nodes[0]
+		expect(node.type).toBe('lyric')
+		if (node.type !== 'lyric') return
+		expect(node.text).toBe('Hello  world')
+		expect(node.segments.map((s) => s.type)).toEqual(['text', 'command', 'text'])
+		const inline = node.segments[1]
+		if (inline.type === 'command') {
+			expect(inline.name).toBe('color')
+			expect(inline.args[0]).toMatchObject({ kind: 'color', value: 'red' })
+		}
+	})
+
+	it('parses an inline comment inside a lyric line', () => {
+		const doc = parseLyrics('Hello world // a note')
+		expect(doc.errors).toEqual([])
+		const node = doc.nodes[0]
+		expect(node.type).toBe('lyric')
+		if (node.type !== 'lyric') return
+		expect(node.text).toBe('Hello world')
+		expect(node.segments.map((s) => s.type)).toEqual(['text', 'inline-comment'])
+		const inline = node.segments[1]
+		if (inline.type === 'inline-comment') {
+			expect(inline.text).toBe('a note')
+		}
+	})
+
+	it('emits each command on a multi-command non-lyric line as its own top-level node', () => {
+		const doc = parseLyrics('[break] [color red]')
+		expect(doc.errors).toEqual([])
+		expect(doc.nodes).toHaveLength(2)
+		expect(doc.nodes[0].type).toBe('command')
+		expect(doc.nodes[1].type).toBe('command')
+		if (doc.nodes[0].type === 'command') expect(doc.nodes[0].name).toBe('break')
+		if (doc.nodes[1].type === 'command') expect(doc.nodes[1].name).toBe('color')
+		expect(doc.nodes[0].range.start.line).toBe(1)
+		expect(doc.nodes[1].range.start.line).toBe(1)
+	})
+
+	it('keeps a trailing inline comment as a separate top-level comment node', () => {
+		const doc = parseLyrics('[color red] // change color')
+		expect(doc.errors).toEqual([])
+		expect(doc.nodes.map((n) => n.type)).toEqual(['command', 'comment'])
+	})
+
+	// -------------------------------------------------------------------------
+	// Section detection
+	// -------------------------------------------------------------------------
+
+	it('treats a lowercase ident-only bracket as a section', () => {
+		const doc = parseLyrics('[intro]')
+		expect(doc.errors).toEqual([])
+		expect(doc.nodes).toHaveLength(1)
+		expect(doc.nodes[0].type).toBe('section')
+		if (doc.nodes[0].type === 'section') {
+			expect(doc.nodes[0].name).toBe('intro')
+		}
+	})
+
+	it('treats a bracket whose name matches a registered command as a command, not a section', () => {
+		const doc = parseLyrics('[singer]')
+		// singer requires a name argument — validate elsewhere; the parser
+		// itself should still classify this as a command node.
+		expect(doc.nodes).toHaveLength(1)
+		expect(doc.nodes[0].type).toBe('command')
+	})
+
+	it('inline brackets are never sections even when content looks section-like', () => {
+		const doc = parseLyrics('Hello [Verse] world')
+		// `Verse` inline is a command (which validation will mark as unknown),
+		// not a section. Sections must own their line.
+		expect(doc.nodes).toHaveLength(1)
+		expect(doc.nodes[0].type).toBe('lyric')
+		if (doc.nodes[0].type === 'lyric') {
+			const cmd = doc.nodes[0].segments.find((s) => s.type === 'command')
+			expect(cmd).toBeDefined()
+		}
+	})
+
+	// -------------------------------------------------------------------------
+	// Error recovery
+	// -------------------------------------------------------------------------
+
+	it('recovers across newlines so later lines still parse after a syntax error', () => {
+		const doc = parseLyrics('[singer\nHello world')
+		expect(doc.errors.length).toBeGreaterThanOrEqual(1)
+		// Line 2 must still parse cleanly as a lyric line.
+		const last = doc.nodes[doc.nodes.length - 1]
+		expect(last.type).toBe('lyric')
+		if (last.type === 'lyric') {
+			expect(last.text).toBe('Hello world')
+			expect(last.range.start.line).toBe(2)
+		}
+	})
+
+	it('recovers from an unterminated string and continues parsing the document', () => {
+		const doc = parseLyrics('[singer "Alice]\nHello world')
+		expect(doc.errors.some((e) => e.message.includes('Unterminated string'))).toBe(true)
+		const last = doc.nodes[doc.nodes.length - 1]
+		expect(last.type).toBe('lyric')
+		if (last.type === 'lyric') expect(last.text).toBe('Hello world')
+	})
 })
 
 describe('getLyricLineNumberLabels', () => {
@@ -274,7 +392,9 @@ describe('validateDocument', () => {
 	})
 
 	it('reports unknown commands', () => {
-		const doc = parseLyrics('[unknown]')
+		// A trailing comma forces command interpretation; ident-only brackets are
+		// now treated as section headers (see section-detection tests above).
+		const doc = parseLyrics('[unknown,]')
 		const diags = validateDocument(doc.nodes)
 		expect(diags).toHaveLength(1)
 		expect(diags[0].code).toBe('unknown-command')
@@ -310,5 +430,25 @@ describe('validateDocument', () => {
 		const doc = parseLyrics('[Verse]\nHello world\n// comment')
 		const diags = validateDocument(doc.nodes)
 		expect(diags).toEqual([])
+	})
+
+	it('validates inline commands inside lyric lines', () => {
+		const doc = parseLyrics('Hello [unknown] world')
+		const diags = validateDocument(doc.nodes)
+		expect(diags.some((d) => d.code === 'unknown-command')).toBe(true)
+	})
+
+	it('warns about inline break / batchbreak', () => {
+		const doc = parseLyrics('Hello [break] world')
+		const diags = validateDocument(doc.nodes)
+		const warn = diags.find((d) => d.code === 'break-inside-lyric')
+		expect(warn).toBeDefined()
+		expect(warn?.severity).toBe('warning')
+	})
+
+	it('does not warn about break / batchbreak on their own line', () => {
+		const doc = parseLyrics('Hello world\n[break]\nMore lyrics')
+		const diags = validateDocument(doc.nodes)
+		expect(diags.some((d) => d.code === 'break-inside-lyric')).toBe(false)
 	})
 })

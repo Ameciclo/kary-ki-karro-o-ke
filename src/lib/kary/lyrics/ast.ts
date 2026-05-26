@@ -76,10 +76,40 @@ export interface CommandNode {
 	args: CommandArg[]
 }
 
+// -- Inline segments (children of LyricLineNode) ----------------------------
+
+export interface TextSegment {
+	type: 'text'
+	/** Lyric text with escape sequences resolved (`\\`, `\[`, `\]`, `\/`). */
+	text: string
+	range: Range
+}
+
+export interface InlineCommentSegment {
+	type: 'inline-comment'
+	/** Comment text (without the leading `//`). */
+	text: string
+	range: Range
+}
+
+/**
+ * A segment that may appear inside a lyric line. `CommandNode` is reused
+ * for both inline and standalone (top-level) commands — the parser decides
+ * which form to emit based on the surrounding line content.
+ */
+export type LyricSegment = TextSegment | CommandNode | InlineCommentSegment
+
 export interface LyricLineNode {
 	type: 'lyric'
-	/** The raw text content of the line (with escape sequences resolved). */
+	/**
+	 * Concatenated plain-text content of all TextSegments, with whitespace
+	 * preserved where inline commands or inline comments were stripped.
+	 * Provided for backward compatibility with consumers that don't care
+	 * about inline structure.
+	 */
 	text: string
+	/** Ordered inline segments: text runs, inline commands, inline comments. */
+	segments: LyricSegment[]
 	range: Range
 }
 
