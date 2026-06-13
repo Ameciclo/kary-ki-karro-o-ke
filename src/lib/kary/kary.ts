@@ -7,6 +7,12 @@ export interface Project {
 	lyrics: string
 	timing: LineTiming[]
 	textElements: TextElement[]
+	/** Optional manual timing overrides for `[interlude]` markers, keyed by ordinal. */
+	interludes: InterludeTiming[]
+	/** Standalone musical count-ins, each expanded into timed numerals at compile. */
+	countdowns: Countdown[]
+	/** Global tempo for the timeline beat/measure grid. */
+	tempo: Tempo
 }
 
 export interface Metadata {
@@ -15,17 +21,32 @@ export interface Metadata {
 	creator: string
 }
 
+/** Global song tempo driving the timeline beat/measure grid. */
+export interface Tempo {
+	/** Beats per minute. 0 = unset (no grid). */
+	bpm: number
+	/** Beats per measure (time-signature numerator). */
+	beatsPerMeasure: number
+	/** Absolute time in seconds of a downbeat (measure start). Set by tap tempo. */
+	anchor: number
+}
+
 // ---------------------------------------------------------------------------
 // Background layers (visual, composited bottom-to-top)
 // ---------------------------------------------------------------------------
 
 export type BackgroundLayer = ColorLayer | GradientLayer | VideoLayer | ImageLayer
 
+/** How a layer's backdrop blur is masked: by the layer's own alpha, or the whole screen. */
+export type BackdropBlurMode = 'alpha' | 'screen'
+
 export interface ColorLayer {
 	kind: 'color'
 	color: string
 	opacity: number
 	backdropBlur: number
+	/** Whether backdrop blur follows the layer's alpha mask or covers the whole screen. */
+	backdropBlurMode: BackdropBlurMode
 }
 
 export interface GradientLayer {
@@ -40,6 +61,8 @@ export interface GradientLayer {
 	stop2: number
 	opacity: number
 	backdropBlur: number
+	/** Whether backdrop blur follows the layer's alpha mask or covers the whole screen. */
+	backdropBlurMode: BackdropBlurMode
 }
 
 export interface VideoLayer {
@@ -91,6 +114,7 @@ export interface Overlay {
 export interface Style {
 	fontFamily: string
 	fontWeight: number
+	fontStyle: 'normal' | 'italic' | 'oblique'
 	textSize: number
 	textColor: string
 	darkTextColor: string
@@ -104,6 +128,39 @@ export interface Style {
 	padding: number
 	/** Duration in seconds for fade-in/out of lyric lines. 0 = no fade. */
 	fadeDuration: number
+
+	// -- Ruby subline (word-aligned annotation above primary) ----------------
+
+	/** Font family for ruby. Empty string = inherit from `fontFamily`. */
+	rubyFontFamily: string
+	/** Font weight for ruby. */
+	rubyFontWeight: number
+	rubyFontStyle: 'normal' | 'italic' | 'oblique'
+	/** Ruby font size as a fraction of `textSize` (e.g. 0.5 = half). */
+	rubySize: number
+	rubyColor: string
+	rubyDarkColor: string
+	rubyOutlineColor: string
+	rubyOutlineWidth: number
+	rubyPosition: 'above'
+	/** Px between primary baseline and ruby baseline. */
+	rubyGap: number
+
+	// -- Translation subline (untimed, below primary) ------------------------
+
+	/** Font family for translation. Empty string = inherit from `fontFamily`. */
+	trFontFamily: string
+	/** Font weight for translation. */
+	trFontWeight: number
+	trFontStyle: 'normal' | 'italic' | 'oblique'
+	/** Translation font size as a fraction of `textSize`. */
+	trSize: number
+	trColor: string
+	trOutlineColor: string
+	trOutlineWidth: number
+	trPosition: 'below'
+	/** Px between primary baseline and translation baseline. */
+	trGap: number
 }
 
 /** A single word/syllable timing within a line. */
@@ -124,6 +181,22 @@ export interface LineTiming {
 	duration?: number
 	/** Per-word/syllable timings (offsets from line start). */
 	wordTimings: WordTiming[]
+}
+
+/**
+ * Optional manual timing override for an `[interlude]` marker. Identified by
+ * `index` — the 0-based ordinal of the marker in document order. Absent
+ * `start`/`end` fields fall back to the auto-derived gap window, so an entry
+ * may pin one edge and leave the other automatic. Mirrors how `LineTiming`
+ * keeps timing decoupled from the lyrics text.
+ */
+export interface InterludeTiming {
+	/** 0-based ordinal of the interlude marker in document order. */
+	index: number
+	/** Manual window start in seconds. Undefined = auto (gap start). */
+	start?: number
+	/** Manual window end in seconds. Undefined = auto (gap end). */
+	end?: number
 }
 
 // ---------------------------------------------------------------------------
@@ -152,6 +225,8 @@ export interface TextElement {
 	fontFamily: string
 	/** Font weight (100-900). */
 	fontWeight: number
+	/** Font style. */
+	fontStyle: 'normal' | 'italic' | 'oblique'
 	/** Font size in pixels (at 1920x1080 canvas resolution). */
 	fontSize: number
 	/** Text color (CSS color string). */
@@ -162,6 +237,56 @@ export interface TextElement {
 	outlineColor: string
 	/** Overall opacity (0-1). */
 	opacity: number
+}
+
+// ---------------------------------------------------------------------------
+// Countdown (standalone musical count-in)
+// ---------------------------------------------------------------------------
+
+/**
+ * A standalone count-in shown as a sequence of large numerals (`count`…1) on a
+ * uniform beat grid. Independent of the interlude system — it may overlap the
+ * incoming lyric line. Compiles into `count` timed `TEXT_DRAW` numerals.
+ */
+export interface Countdown {
+	/** Unique identifier. */
+	id: string
+	/** Beat-grid phase: the time of one grid beat in seconds. Set by tap tempo. */
+	anchor: number
+	/** Tempo in beats per minute. 0 = no grid. Set by tap tempo. */
+	bpm: number
+	/**
+	 * Window start in seconds. The countdown shows the grid beats that fall
+	 * within `[start, end]`; dragging/resizing the window changes which beats
+	 * (and how many) are included, without moving the grid.
+	 */
+	start: number
+	/** Window end in seconds. */
+	end: number
+	/** Horizontal position (0 = left edge, 1 = right edge). */
+	x: number
+	/** Vertical position (0 = top edge, 1 = bottom edge). */
+	y: number
+	/** Font family name. */
+	fontFamily: string
+	/** Font weight (100-900). */
+	fontWeight: number
+	/** Font style. */
+	fontStyle: 'normal' | 'italic' | 'oblique'
+	/** Font size in pixels (at 1920x1080 canvas resolution). */
+	fontSize: number
+	/** Text color (CSS color string). */
+	color: string
+	/** Outline stroke width in pixels. 0 = no outline. */
+	outlineWidth: number
+	/** Outline color (CSS color string). */
+	outlineColor: string
+	/** Overall opacity (0-1). */
+	opacity: number
+	/** Fade-in duration in seconds, applied only to the first numeral. 0 = instant pop. */
+	fadeIn: number
+	/** Fade-out duration in seconds, applied only to the last numeral. 0 = instant cut. */
+	fadeOut: number
 }
 
 // Re-export the compile function from the export pipeline

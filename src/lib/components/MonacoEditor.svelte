@@ -93,7 +93,11 @@
 				horizontalScrollbarSize: 8,
 			},
 			contextmenu: true,
+			tabSize: 2,
 			fixedOverflowWidgets: true,
+			unicodeHighlight: {
+				ambiguousCharacters: false,
+			},
 			'semanticHighlighting.enabled': true,
 			...getLineNumberOptions(value),
 		})

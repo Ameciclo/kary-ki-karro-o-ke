@@ -304,6 +304,23 @@
 										}}
 									/>
 								</label>
+								{#if layer.backdropBlur > 0}
+									<!-- Backdrop blur mask mode -->
+									<label class="flex items-center gap-2">
+										<span class="w-16 text-xs text-zinc-400">Blur area</span>
+										<select
+											class="flex-1 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+											value={layer.backdropBlurMode}
+											onchange={(e) => {
+												layer.backdropBlurMode = e.currentTarget.value as 'alpha' | 'screen'
+												markDirty()
+											}}
+										>
+											<option value="alpha">Alpha mask</option>
+											<option value="screen">Entire screen</option>
+										</select>
+									</label>
+								{/if}
 							{:else if layer.kind === 'gradient'}
 								<!-- Color 1 -->
 								<label class="flex items-center gap-2">
@@ -460,6 +477,23 @@
 										}}
 									/>
 								</label>
+								{#if layer.backdropBlur > 0}
+									<!-- Backdrop blur mask mode -->
+									<label class="flex items-center gap-2">
+										<span class="w-16 text-xs text-zinc-400">Blur area</span>
+										<select
+											class="flex-1 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+											value={layer.backdropBlurMode}
+											onchange={(e) => {
+												layer.backdropBlurMode = e.currentTarget.value as 'alpha' | 'screen'
+												markDirty()
+											}}
+										>
+											<option value="alpha">Alpha mask</option>
+											<option value="screen">Entire screen</option>
+										</select>
+									</label>
+								{/if}
 							{:else if layer.kind === 'video'}
 								<!-- Volume -->
 								<label class="flex items-center gap-2">
@@ -498,7 +532,7 @@
 									<span class="w-16 text-xs text-zinc-400">Start time</span>
 									<input
 										type="number"
-										step="0.1"
+										step="0.0001"
 										class="w-20 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
 										value={layer.startTime}
 										oninput={(e) => {

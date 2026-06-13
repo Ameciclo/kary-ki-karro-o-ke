@@ -8,6 +8,7 @@
 		setPlaybackRate,
 		appSettings,
 		saveAppSettings,
+		tempoEditor,
 	} from './state.svelte'
 	import PlayIcon from 'phosphor-svelte/lib/PlayIcon'
 	import PauseIcon from 'phosphor-svelte/lib/PauseIcon'
@@ -17,15 +18,27 @@
 	import TimingTrack from './timeline/TimingTrack.svelte'
 	import TextElementTrack from './timeline/TextElementTrack.svelte'
 	import TextElementPopup from './timeline/TextElementPopup.svelte'
+	import CountdownTrack from './timeline/CountdownTrack.svelte'
+	import CountdownPopup from './timeline/CountdownPopup.svelte'
+	import TempoPopup from './timeline/TempoPopup.svelte'
 	import TextTIcon from 'phosphor-svelte/lib/TextTIcon'
+	import TimerIcon from 'phosphor-svelte/lib/TimerIcon'
+	import MetronomeIcon from 'phosphor-svelte/lib/MetronomeIcon'
 	import { defaultTextElement } from '$lib/kary/defaults'
-	import { addTextElement } from './state.svelte'
+	import { addTextElement, createCountdownAtPlayhead } from './state.svelte'
+
+	function openTempo(e: MouseEvent) {
+		const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+		tempoEditor.anchorX = rect.left
+		tempoEditor.anchorY = rect.top
+		tempoEditor.open = true
+	}
 
 	let { height = 192 }: { height?: number } = $props()
 
 	const MIN_ZOOM = 10
 	const MAX_ZOOM = 500
-	const LABEL_WIDTH = 200
+	const LABEL_WIDTH = 150
 
 	// Zoom state (persisted in appSettings)
 	let pixelsPerSecond = $derived(appSettings.timelineZoom)
@@ -93,26 +106,121 @@
 		document.removeEventListener('mouseup', handleSeekBarMouseUp)
 	}
 
-	// Track area click to seek
-	function handleTrackClick(e: MouseEvent) {
+	// Track area click/drag to seek
+	let trackDragging = $state(false)
+	let trackDragStartX = $state(0)
+	let trackDragStartY = $state(0)
+	let trackDragHasMoved = $state(false)
+
+	// Middle-mouse panning
+	let panDragging = $state(false)
+	let panStartX = $state(0)
+	let panStartY = $state(0)
+	let panStartScrollLeft = $state(0)
+	let panStartScrollTop = $state(0)
+
+	function handleTrackMouseDown(e: MouseEvent) {
 		if (!tracksContainerEl || editorState.duration <= 0) return
+
 		// Only handle clicks on the track area itself, not on child interactive elements
 		const target = e.target as HTMLElement
 		if (target.closest('[data-interactive]')) return
-		const scrollLeft = tracksContainerEl.scrollLeft
+
 		const rect = tracksContainerEl.getBoundingClientRect()
-		const x = e.clientX - rect.left + scrollLeft - LABEL_WIDTH
-		if (x < 0) return
-		const time = x / pixelsPerSecond
-		seekTo(time)
-		centerViewportOnTime(time)
+		const clientXInContainer = e.clientX - rect.left
+		const clientYInContainer = e.clientY - rect.top
+
+		// Ignore clicks on scrollbars
+		if (
+			clientXInContainer >= tracksContainerEl.clientWidth ||
+			clientYInContainer >= tracksContainerEl.clientHeight
+		) {
+			return
+		}
+
+		// Middle-mouse panning
+		if (e.button === 1) {
+			e.preventDefault() // Prevent default auto-scroll icon on Windows
+			panDragging = true
+			anyDragging = true
+			panStartX = e.clientX
+			panStartY = e.clientY
+			panStartScrollLeft = tracksContainerEl.scrollLeft
+			panStartScrollTop = tracksContainerEl.scrollTop
+
+			document.addEventListener('mousemove', handlePanDrag)
+			document.addEventListener('mouseup', handlePanMouseUp)
+			return
+		}
+
+		// Only left click for seeking
+		if (e.button !== 0) return
+
+		// Ignore clicks on the sticky label column
+		if (clientXInContainer < LABEL_WIDTH) return
+
+		trackDragging = true
+		anyDragging = true
+		trackDragStartX = e.clientX
+		trackDragStartY = e.clientY
+		trackDragHasMoved = false
+
+		handleTrackSeekMove(e)
+		document.addEventListener('mousemove', handleTrackDrag)
+		document.addEventListener('mouseup', handleTrackMouseUp)
 	}
 
-	// Center the viewport on a given time
-	function centerViewportOnTime(time: number) {
+	function handleTrackSeekMove(e: MouseEvent) {
 		if (!tracksContainerEl) return
-		const viewportWidth = tracksContainerEl.clientWidth - LABEL_WIDTH
-		tracksContainerEl.scrollLeft = time * pixelsPerSecond - viewportWidth * 0.4
+		const rect = tracksContainerEl.getBoundingClientRect()
+		const clientXInContainer = e.clientX - rect.left
+		const scrollLeft = tracksContainerEl.scrollLeft
+
+		const timeAreaX = clientXInContainer + scrollLeft - LABEL_WIDTH
+		const time = Math.max(
+			0,
+			Math.min(editorState.duration, Math.max(0, timeAreaX) / pixelsPerSecond),
+		)
+		seekTo(time)
+	}
+
+	function handleTrackDrag(e: MouseEvent) {
+		if (!trackDragging) return
+		if (!trackDragHasMoved) {
+			const dx = e.clientX - trackDragStartX
+			const dy = e.clientY - trackDragStartY
+			if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+				trackDragHasMoved = true
+			}
+		}
+		handleTrackSeekMove(e)
+	}
+
+	function handleTrackMouseUp() {
+		if (!trackDragging) return
+		trackDragging = false
+		anyDragging = false
+		document.removeEventListener('mousemove', handleTrackDrag)
+		document.removeEventListener('mouseup', handleTrackMouseUp)
+	}
+
+	function handlePanDrag(e: MouseEvent) {
+		if (!panDragging || !tracksContainerEl) return
+		const dx = e.clientX - panStartX
+		const dy = e.clientY - panStartY
+		tracksContainerEl.scrollLeft = panStartScrollLeft - dx
+		tracksContainerEl.scrollTop = panStartScrollTop - dy
+	}
+
+	function handlePanMouseUp(e: MouseEvent) {
+		if (!panDragging) return
+		// We only stop on middle click release or if dragging was somehow interrupted
+		if (e.type === 'mouseup' && e.button !== 1) return
+
+		panDragging = false
+		anyDragging = false
+		document.removeEventListener('mousemove', handlePanDrag)
+		document.removeEventListener('mouseup', handlePanMouseUp)
 	}
 
 	// Smooth playhead following during playback
@@ -221,17 +329,49 @@
 		return ticks
 	})
 
+	// Beat / measure grid lines — uniform grid from the song tempo
+	let beatLines = $derived.by(() => {
+		const tempo = editorState.project?.tempo
+		if (!tempo || tempo.bpm <= 0 || !appSettings.showBeatGrid || editorState.duration <= 0) {
+			return []
+		}
+		const period = 60 / tempo.bpm
+		if (period <= 0) return []
+		const perMeasure = tempo.beatsPerMeasure > 0 ? tempo.beatsPerMeasure : 4
+		// Drop beat lines when they'd be too dense to read; keep measure lines.
+		const measuresOnly = period * pixelsPerSecond < 6
+		const lines: { x: number; isMeasure: boolean }[] = []
+		const kStart = Math.ceil((0 - tempo.anchor) / period - 1e-9)
+		for (let k = kStart; ; k++) {
+			const t = tempo.anchor + k * period
+			if (t > editorState.duration) break
+			const isMeasure = ((k % perMeasure) + perMeasure) % perMeasure === 0
+			if (measuresOnly && !isMeasure) continue
+			lines.push({ x: t * pixelsPerSecond, isMeasure })
+		}
+		return lines
+	})
+
 	let hasContent = $derived(
 		(audioTracks.length > 0 ||
 			editorState.project?.timing.length ||
 			editorState.project?.textElements?.length) &&
 			timelineWidth > 0,
 	)
+
+	// Alternating 0/1 per beat — flips the metronome icon so it "ticks" during playback.
+	let metronomeBeat = $derived.by(() => {
+		const tempo = editorState.project?.tempo
+		if (!tempo || tempo.bpm <= 0) return 0
+		const period = 60 / tempo.bpm
+		const k = Math.floor((editorState.currentTime - tempo.anchor) / period)
+		return (((k % 2) + 2) % 2) as 0 | 1
+	})
 </script>
 
 <!-- Capture pointer while dragging -->
 {#if anyDragging}
-	<div class="fixed inset-0 z-9999 cursor-pointer"></div>
+	<div class="fixed inset-0 z-9999 cursor-grabbing"></div>
 {/if}
 
 <div class="flex shrink-0 flex-col border-t border-zinc-700 bg-zinc-900" style="height: {height}px">
@@ -290,7 +430,7 @@
 
 		<!-- Add text element -->
 		<button
-			class="mr-1 cursor-pointer rounded p-1 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-50"
+			class="cursor-pointer rounded p-1 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-50"
 			onclick={() =>
 				addTextElement({
 					...defaultTextElement,
@@ -302,10 +442,29 @@
 			<TextTIcon class="size-5" />
 		</button>
 
+		<!-- Add countdown -->
+		<button
+			class="-ml-1 cursor-pointer rounded p-1 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-50"
+			onclick={createCountdownAtPlayhead}
+			title="Add countdown"
+		>
+			<TimerIcon class="size-5" />
+		</button>
+
+		<!-- Tempo / beat grid -->
+		<button
+			class="-ml-1 cursor-pointer rounded p-1 transition-colors hover:bg-zinc-800 hover:text-zinc-50
+				{editorState.project && editorState.project.tempo.bpm > 0 ? 'text-sky-400' : 'text-zinc-300'}"
+			onclick={openTempo}
+			title="Tempo / beat grid"
+		>
+			<MetronomeIcon class="size-5" style="transform: scaleX({metronomeBeat === 0 ? 1 : -1})" />
+		</button>
+
 		<!-- Seek bar -->
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
-			class="relative flex h-2 flex-1 cursor-pointer items-center rounded-full bg-zinc-700"
+			class="relative ml-1 flex h-2 flex-1 cursor-pointer items-center rounded-full bg-zinc-700"
 			bind:this={seekBarEl}
 			onmousedown={handleSeekBarMouseDown}
 		>
@@ -322,13 +481,12 @@
 
 	<!-- Scrollable timeline tracks -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<div
 		class="min-h-0 flex-1 overflow-auto"
 		bind:this={tracksContainerEl}
 		onwheel={handleWheel}
 		onscroll={handleScroll}
-		onclick={handleTrackClick}
+		onmousedown={handleTrackMouseDown}
 	>
 		{#if hasContent}
 			<div
@@ -338,7 +496,7 @@
 			>
 				<!-- Corner cell: sticky top+left -->
 				<div
-					class="sticky top-0 left-0 z-30 flex h-6 items-center border-r border-b border-zinc-700 bg-zinc-800/95 px-2 text-xs font-semibold text-zinc-300"
+					class="sticky top-0 left-0 z-100 flex h-6 items-center border-r border-b border-zinc-700 bg-zinc-800/50 px-2 text-xs font-semibold text-zinc-300 backdrop-blur-sm"
 				>
 					Tracks
 				</div>
@@ -359,7 +517,7 @@
 				{#each audioTracks as track (track.entry.path)}
 					<!-- Label: sticky left -->
 					<div
-						class="sticky left-0 z-10 flex h-10 items-center border-r border-b border-zinc-700 bg-zinc-900 px-2 text-sm text-zinc-300"
+						class="sticky left-0 z-100 flex h-10 items-center border-r border-b border-zinc-700 bg-zinc-900/75 px-2 text-sm text-zinc-300 backdrop-blur-sm"
 					>
 						<div
 							class="mr-2 h-2 w-2 shrink-0 rounded-full"
@@ -381,7 +539,7 @@
 				{#if editorState.project?.timing.length}
 					<!-- Label: sticky left -->
 					<div
-						class="sticky left-0 z-10 flex h-16 items-center border-r border-b border-zinc-700 bg-zinc-900 px-2 text-sm text-zinc-300"
+						class="sticky left-0 z-100 flex h-16 items-center border-r border-b border-zinc-700 bg-zinc-900/75 px-2 text-sm text-zinc-300 backdrop-blur-sm"
 					>
 						<div class="mr-2 h-2 w-2 shrink-0 rounded-full bg-sky-500"></div>
 						<span class="truncate">Timing</span>
@@ -390,21 +548,40 @@
 					<TimingTrack {pixelsPerSecond} {timelineWidth} />
 				{/if}
 
-				<!-- Text element tracks -->
-				{#each editorState.project?.textElements ?? [] as element, id (element.id)}
+				<!-- Text track (all text elements, auto-laned) -->
+				{#if editorState.project?.textElements.length}
 					<!-- Label: sticky left -->
 					<div
-						class="sticky left-0 z-10 flex h-10 items-center border-r border-b border-zinc-700 bg-zinc-900 px-2 text-sm text-zinc-300"
+						class="sticky left-0 z-100 flex h-full items-center border-r border-b border-zinc-700 bg-zinc-900/75 px-2 text-sm text-zinc-300 backdrop-blur-sm"
 					>
 						<div class="mr-2 h-2 w-2 shrink-0 rounded-full bg-violet-500"></div>
-						<span class="truncate">{element.text || 'Text'}</span>
+						<span class="truncate">Text</span>
 					</div>
-					<!-- Text element track content -->
-					<TextElementTrack
-						{pixelsPerSecond}
-						{timelineWidth}
-						bind:element={editorState.project!.textElements[id]}
-					/>
+					<!-- Text track content -->
+					<TextElementTrack {pixelsPerSecond} {timelineWidth} />
+				{/if}
+
+				<!-- Countdown track (all countdowns, auto-laned) -->
+				{#if editorState.project?.countdowns.length}
+					<!-- Label: sticky left -->
+					<div
+						class="sticky left-0 z-100 flex h-full items-center border-r border-b border-zinc-700 bg-zinc-900/75 px-2 text-sm text-zinc-300 backdrop-blur-sm"
+					>
+						<div class="mr-2 h-2 w-2 shrink-0 rounded-full bg-amber-500"></div>
+						<span class="truncate">Countdowns</span>
+					</div>
+					<!-- Countdown track content -->
+					<CountdownTrack {pixelsPerSecond} {timelineWidth} />
+				{/if}
+
+				<!-- Beat / measure grid overlay -->
+				{#each beatLines as line (line.x)}
+					<div
+						class="pointer-events-none absolute z-10 w-px border-l {line.isMeasure
+							? 'border-zinc-500/50'
+							: 'border-zinc-700/40'}"
+						style="left: {LABEL_WIDTH + line.x}px; top: 24px; bottom: 0;"
+					></div>
 				{/each}
 
 				<!-- Playhead overlay -->
@@ -432,3 +609,5 @@
 </div>
 
 <TextElementPopup />
+<CountdownPopup />
+<TempoPopup />

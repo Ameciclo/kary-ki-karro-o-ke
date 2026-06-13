@@ -671,6 +671,25 @@
 								<!-- Simple line display -->
 								<span class="leading-6">{row.node.text}</span>
 							{/if}
+
+							<!-- Sublines (read-only): ruby above hint + tr below caption -->
+							{#each row.node.sublines as sub (sub.kind + sub.text)}
+								{#if sub.kind === 'ruby'}
+									<div
+										class="mt-0.5 flex flex-wrap gap-x-1 font-mono text-[10px] text-slate-400 italic"
+									>
+										<span class="text-zinc-600">ruby</span>
+										<span>{sub.text}</span>
+									</div>
+								{:else}
+									<div class="mt-0.5 text-[11px] text-zinc-400 italic">
+										<span class="text-zinc-600 not-italic"
+											>tr{sub.langTag ? ` ${sub.langTag}` : ''}</span
+										>
+										&nbsp;{sub.text}
+									</div>
+								{/if}
+							{/each}
 						</div>
 
 						<!-- Timing info / current time -->

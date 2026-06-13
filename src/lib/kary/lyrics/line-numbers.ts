@@ -40,24 +40,26 @@ export function getLyricLineNumberLabels(
 		const maxBatch = Math.max(...batchMap.values())
 
 		for (const { monacoLine, lyricNum } of lyricNodes) {
-			const batch = batchMap.get(lyricNum)
-			if (batch != null) {
-				// Batch-start line: "<batchNum> <lyricNum>"
-				labels.set(
-					monacoLine,
-					String(batch) +
-						String.fromCharCode(0xa0).repeat(2) +
-						String(lyricNum).padStart(lyricDigits, String.fromCharCode(0xa0)),
-				)
-			} else {
-				// Non-batch-start
-				labels.set(monacoLine, String(lyricNum))
-			}
+			// const batch = batchMap.get(lyricNum)
+			// if (batch != null) {
+			// 	// Batch-start line: "<batchNum> <lyricNum>"
+			// 	labels.set(
+			// 		monacoLine,
+			// 		String(batch) +
+			// 			String.fromCharCode(0xa0).repeat(2) +
+			// 			String(lyricNum).padStart(lyricDigits, String.fromCharCode(0xa0)),
+			// 	)
+			// } else {
+			// 	// Non-batch-start
+			// 	labels.set(monacoLine, String(lyricNum))
+			// }
+			labels.set(monacoLine, String(lyricNum))
 		}
 
 		return {
 			labels,
-			maxDigits: Math.max(1, String(maxBatch).length) + lyricDigits + 1,
+			// maxDigits: Math.max(1, String(maxBatch).length) + lyricDigits + 1,
+			maxDigits: Math.max(1, lyricDigits),
 		}
 	}
 

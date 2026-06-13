@@ -7,7 +7,7 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg'
 import { toBlobURL } from '@ffmpeg/util'
 import type { MainToWorkerMessage, StartExportMessage, WorkerToMainMessage } from './messages'
-import { ExportRenderer } from './renderer'
+import { ProgramRenderer } from '../render/renderer'
 import type { BgVideoDef, Program } from './isa'
 
 // ---------------------------------------------------------------------------
@@ -205,16 +205,8 @@ async function extractVideoFrames(
 		frames.set(firstVideoProjectFrame + i, bitmap)
 	}
 
-	// For freeze-frame: if startTime > 0 and the batch starts before the video,
-	// duplicate the first decoded frame for all project frames before the video starts
-	if (video.startTime > 0 && startFrame < firstVideoProjectFrame && frames.size > 0) {
-		const firstBitmap = frames.get(firstVideoProjectFrame)!
-		for (let f = startFrame; f < firstVideoProjectFrame && f < endFrame; f++) {
-			// Clone the bitmap for each freeze-frame slot
-			const clone = await createImageBitmap(firstBitmap)
-			frames.set(f, clone)
-		}
-	}
+	// Project frames before the video starts (startTime > 0) get no frame: the
+	// layer is hidden until its startTime rather than freezing the first frame.
 
 	// Clean up the raw file from FFmpeg FS
 	try {
@@ -314,8 +306,14 @@ async function runExport(
 		;(globalThis as unknown as { fonts: FontFaceSet }).fonts.add(face)
 	}
 
+	// --- Create renderer (worker owns the canvas + readback context) ---
+	const canvas = new OffscreenCanvas(width, height)
+	const maybeCtx = canvas.getContext('2d', { willReadFrequently: true })
+	if (!maybeCtx) throw new Error('Failed to create OffscreenCanvas 2D context')
+	const ctx = maybeCtx
+	const renderer = new ProgramRenderer(program, ctx)
+
 	// --- Decode images ---
-	const images = new Map<string, ImageBitmap>()
 	const audioInstructions = program.setup.filter((i) => i.op === 'AUDIO')
 	const bgLayers = program.setup.filter((i) => i.op === 'BG_LAYER')
 	debug('Discovered media instructions', {
@@ -323,6 +321,7 @@ async function runExport(
 		bgLayerCount: bgLayers.length,
 	})
 
+	let decodedImageCount = 0
 	for (const layerInstr of bgLayers) {
 		if (layerInstr.op !== 'BG_LAYER') continue
 		const layer = layerInstr.layer
@@ -330,13 +329,11 @@ async function runExport(
 			debug('Decoding image layer', { mediaRef: layer.mediaRef })
 			const blob = new Blob([mediaFiles[layer.mediaRef]])
 			const bitmap = await createImageBitmap(blob)
-			images.set(layer.mediaRef, bitmap)
+			renderer.setMedia(layer.mediaRef, bitmap)
+			decodedImageCount++
 		}
 	}
-	debug('Image decode complete', { decodedImageCount: images.size })
-
-	// --- Create renderer ---
-	const renderer = new ExportRenderer(program, images)
+	debug('Image decode complete', { decodedImageCount })
 
 	// --- Initialize FFmpeg ---
 	ffmpeg = new FFmpeg()
@@ -475,11 +472,8 @@ async function runExport(
 			const videoDuration = video.duration
 
 			if (videoTime >= videoDuration) {
-				// Video has ended — use last known frame (freeze-frame)
-				const last = lastVideoFrame.get(video.mediaRef)
-				if (last) {
-					renderer.setVideoFrame(video.mediaRef, last)
-				}
+				// Video has ended — nothing to extract; setVideoFrameForFrame hides
+				// the layer for frames past the content's end.
 				continue
 			}
 
@@ -509,20 +503,30 @@ async function runExport(
 	 * Set the correct video frame on the renderer for a specific frame index.
 	 */
 	function setVideoFrameForFrame(frameIdx: number): void {
+		const time = frameIdx / fps
 		for (const video of videoLayers) {
+			// Visible only within [startTime, startTime + content duration).
+			// Outside the window the layer is hidden (no frame) so it stays
+			// invisible before the video starts and after its content ends.
+			const visible = time >= video.startTime && time < video.startTime + video.duration
+			if (!visible) {
+				renderer.removeMedia(video.mediaRef)
+				continue
+			}
+
 			const batchFrames = (video as VideoInfo & { _batchFrames?: Map<number, ImageBitmap> })
 				._batchFrames
 			if (batchFrames) {
 				const frame = batchFrames.get(frameIdx)
 				if (frame) {
-					renderer.setVideoFrame(video.mediaRef, frame)
+					renderer.setMedia(video.mediaRef, frame)
 				}
 				// If no frame at this index, the renderer keeps the previous one
 			} else {
-				// Use freeze-frame
+				// Keep the last decoded frame (e.g. between sparse batch frames)
 				const last = lastVideoFrame.get(video.mediaRef)
 				if (last) {
-					renderer.setVideoFrame(video.mediaRef, last)
+					renderer.setMedia(video.mediaRef, last)
 				}
 			}
 		}
@@ -559,8 +563,7 @@ async function runExport(
 			}
 
 			const time = frame / fps
-			const canvas = renderer.renderFrame(time)
-			const ctx = canvas.getContext('2d')!
+			renderer.renderFrame(time)
 			const imageData = ctx.getImageData(0, 0, width, height)
 			frames.push({
 				name: `frame${String(frame).padStart(6, '0')}.raw`,
@@ -681,12 +684,12 @@ async function runExport(
 		})
 	}
 
-	// Clean up freeze-frame references
+	// Clean up freeze-frame references (the renderer never owns media sources)
 	for (const bmp of lastVideoFrame.values()) {
 		bmp.close()
 	}
 	lastVideoFrame.clear()
-	renderer.clearVideoFrames()
+	renderer.clearMedia()
 
 	if (cancelled) return
 	debug('All batches encoded, starting final mux')

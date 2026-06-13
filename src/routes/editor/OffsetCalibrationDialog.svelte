@@ -1,5 +1,4 @@
 <script lang="ts">
-	import syncMp3 from '$assets/audio/sync.mp3?url'
 	import { appSettings, saveAppSettings } from './state.svelte'
 
 	interface OffsetReading {
@@ -7,14 +6,23 @@
 		actual: number
 	}
 
+	const PERIOD = 0.5 // seconds per beat (120 BPM)
+	const LOOKAHEAD = 0.1 // schedule beats this far ahead
+	const TICK_MS = 25 // scheduler interval
+	const LEAD_IN = 0.1 // gap before the first beat so it isn't clipped
+
 	let { onclose }: { onclose?: () => void } = $props()
 
 	let dialogEl = $state<HTMLDialogElement>()
-	let audioEl = $state<HTMLAudioElement>()
 	let readings = $state<OffsetReading[]>([])
 	let running = $state(false)
 	let countdown = $state(3)
 	let manualMs = $state(String(appSettings.audioOffsetMs))
+
+	let audioCtx: AudioContext | null = null
+	let startTime = 0 // audioCtx time of beat k=0
+	let schedulerId: ReturnType<typeof setInterval> | null = null
+	let nextBeatK = 0 // next beat index to schedule
 
 	let offset = $derived(
 		readings.length > 0
@@ -32,50 +40,64 @@
 	}
 
 	function onKeyDown(e: KeyboardEvent) {
-		if (e.code !== 'Space' || !audioEl || !running) return
+		if (e.code !== 'Space' || !audioCtx || !running) return
 		e.preventDefault()
 
-		const currentTime = audioEl.currentTime
-		// First beat at 1.5s, then every 2s (1.5, 3.5, 5.5, ...)
-		const progress = (currentTime - 1.5) % 2
-		const lastBeat = currentTime - progress
-		const closestBeat = progress <= 1 ? lastBeat : lastBeat + 2
+		const actual = audioCtx.currentTime
+		// Tap-beats are the high (4th) beats: k = 4m + 3 → time = startTime + (4m+3)·PERIOD.
+		const m = Math.round((actual - startTime - 3 * PERIOD) / (4 * PERIOD))
+		const expected = startTime + (4 * m + 3) * PERIOD
 
-		readings = [...readings, { expected: closestBeat, actual: currentTime }]
+		readings = [...readings, { expected, actual }]
 	}
 
-	function onTimeUpdate() {
-		if (!audioEl) return
-		const currentTime = audioEl.currentTime - offset
-		const progress = currentTime % 2
-		let next: number
-		if (progress >= 1.5) next = 0
-		else if (progress >= 1) next = 1
-		else if (progress >= 0.5) next = 2
-		else next = 3
+	function playBeep(when: number, high: boolean) {
+		if (!audioCtx) return
+		const osc = audioCtx.createOscillator()
+		const gain = audioCtx.createGain()
+		osc.frequency.value = high ? 1500 : 800
+		const peak = high ? 0.9 : 0.7
+		gain.gain.setValueAtTime(0.0001, when)
+		gain.gain.exponentialRampToValueAtTime(peak, when + 0.001)
+		gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.05)
+		osc.connect(gain).connect(audioCtx.destination)
+		osc.start(when)
+		osc.stop(when + 0.06)
+	}
+
+	function scheduleTick() {
+		if (!audioCtx) return
+		const now = audioCtx.currentTime
+		while (startTime + nextBeatK * PERIOD < now + LOOKAHEAD) {
+			const when = startTime + nextBeatK * PERIOD
+			playBeep(when, nextBeatK % 4 === 3)
+			nextBeatK++
+		}
+		// Beats remaining until the next tap-beat (k % 4 === 3): 3 → 2 → 1 → 0.
+		const elapsed = (now - startTime) / PERIOD
+		const phase = ((Math.floor(elapsed) % 4) + 4) % 4
+		const next = (3 - phase + 4) % 4
 		if (next !== countdown) countdown = next
 	}
 
-	function onEnded() {
-		stop()
-	}
-
 	function start() {
-		if (!audioEl) return
+		audioCtx = new AudioContext()
+		void audioCtx.resume()
+		startTime = audioCtx.currentTime + LEAD_IN
+		nextBeatK = 0
 		running = true
-		audioEl.currentTime = 0
-		audioEl.play()
-		audioEl.addEventListener('ended', onEnded)
-		audioEl.addEventListener('timeupdate', onTimeUpdate)
+		schedulerId = setInterval(scheduleTick, TICK_MS)
 	}
 
 	function stop() {
-		if (!audioEl) return
 		running = false
-		audioEl.pause()
-		audioEl.currentTime = 0
-		audioEl.removeEventListener('ended', onEnded)
-		audioEl.removeEventListener('timeupdate', onTimeUpdate)
+		if (schedulerId !== null) {
+			clearInterval(schedulerId)
+			schedulerId = null
+		}
+		void audioCtx?.close()
+		audioCtx = null
+		nextBeatK = 0
 	}
 
 	function reset() {
@@ -124,8 +146,6 @@
 >
 	<div class="flex max-w-lg flex-col gap-4 p-6">
 		<h2 class="text-lg font-semibold text-zinc-50">Audio Offset Calibration</h2>
-
-		<audio src={syncMp3} bind:this={audioEl}></audio>
 
 		<p class="text-sm text-zinc-400">
 			Press <kbd class="rounded bg-zinc-700 px-1.5 py-0.5 font-mono text-xs text-zinc-200"

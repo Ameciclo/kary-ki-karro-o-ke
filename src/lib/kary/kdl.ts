@@ -6,18 +6,28 @@
  */
 
 import { Document, Node, format, parse } from '@bgotink/kdl'
-import { defaultMetadata, defaultOverlay, defaultStyle, defaultTextElement } from './defaults'
+import {
+	defaultCountdown,
+	defaultMetadata,
+	defaultOverlay,
+	defaultStyle,
+	defaultTempo,
+	defaultTextElement,
+} from './defaults'
 import type {
 	AudioEntry,
 	BackgroundLayer,
 	ColorLayer,
+	Countdown,
 	GradientLayer,
 	ImageLayer,
+	InterludeTiming,
 	LineTiming,
 	Metadata,
 	Overlay,
 	Project,
 	Style,
+	Tempo,
 	TextElement,
 	VideoLayer,
 	WordTiming,
@@ -54,6 +64,9 @@ export function deserializeProject(kdlText: string): Project {
 		lyrics: readLyrics(doc),
 		timing: readTimings(doc),
 		textElements: readTextElements(doc),
+		interludes: readInterludes(doc),
+		countdowns: readCountdowns(doc),
+		tempo: readTempo(doc),
 	}
 }
 
@@ -81,6 +94,10 @@ function readLayers(doc: Document): BackgroundLayer[] {
 				color: String(node.children?.findNodeByName('color')?.getArgument(0) ?? '#000000'),
 				opacity: Number(node.children?.findNodeByName('opacity')?.getArgument(0) ?? 1),
 				backdropBlur: Number(node.children?.findNodeByName('backdrop-blur')?.getArgument(0) ?? 0),
+				backdropBlurMode:
+					node.children?.findNodeByName('backdrop-blur-mode')?.getArgument(0) === 'screen'
+						? 'screen'
+						: 'alpha',
 			}
 			result.push(layer)
 		} else if (name === 'gradient') {
@@ -93,6 +110,10 @@ function readLayers(doc: Document): BackgroundLayer[] {
 				stop2: Number(node.children?.findNodeByName('stop2')?.getArgument(0) ?? 1),
 				opacity: Number(node.children?.findNodeByName('opacity')?.getArgument(0) ?? 1),
 				backdropBlur: Number(node.children?.findNodeByName('backdrop-blur')?.getArgument(0) ?? 0),
+				backdropBlurMode:
+					node.children?.findNodeByName('backdrop-blur-mode')?.getArgument(0) === 'screen'
+						? 'screen'
+						: 'alpha',
 			}
 			result.push(layer)
 		} else if (name === 'video') {
@@ -161,6 +182,7 @@ function readLegacyMedia(doc: Document): { layers: BackgroundLayer[]; audio: Aud
 				color: String(node.children?.findNodeByName('color')?.getArgument(0) ?? '#000000'),
 				opacity: 1,
 				backdropBlur: 0,
+				backdropBlurMode: 'alpha',
 			})
 		} else if (name === 'audio') {
 			audio.push({
@@ -201,40 +223,84 @@ function readOverlay(doc: Document): Overlay {
 	}
 }
 
+function readTempo(doc: Document): Tempo {
+	const node = doc.findNodeByName('tempo')
+	if (!node?.children) return { ...defaultTempo }
+	const c = node.children
+	return {
+		bpm: Number(c.findNodeByName('bpm')?.getArgument(0) ?? defaultTempo.bpm),
+		beatsPerMeasure: Number(
+			c.findNodeByName('beats-per-measure')?.getArgument(0) ?? defaultTempo.beatsPerMeasure,
+		),
+		anchor: Number(c.findNodeByName('anchor')?.getArgument(0) ?? defaultTempo.anchor),
+	}
+}
+
 function readStyle(doc: Document): Style {
 	const d = defaultStyle
 	const node = doc.findNodeByName('style')
 	if (!node?.children) return { ...d }
+	const c = node.children
 	return {
-		fontFamily: String(node.children.findNodeByName('font-family')?.getArgument(0) ?? d.fontFamily),
-		fontWeight: Number(node.children.findNodeByName('font-weight')?.getArgument(0) ?? d.fontWeight),
-		textSize: Number(node.children.findNodeByName('text-size')?.getArgument(0) ?? d.textSize),
-		textColor: String(node.children.findNodeByName('text-color')?.getArgument(0) ?? d.textColor),
-		darkTextColor: String(
-			node.children.findNodeByName('dark-text-color')?.getArgument(0) ?? d.darkTextColor,
-		),
-		outlineWidth: Number(
-			node.children.findNodeByName('outline-width')?.getArgument(0) ?? d.outlineWidth,
-		),
-		outlineColor: String(
-			node.children.findNodeByName('outline-color')?.getArgument(0) ?? d.outlineColor,
-		),
+		fontFamily: String(c.findNodeByName('font-family')?.getArgument(0) ?? d.fontFamily),
+		fontWeight: Number(c.findNodeByName('font-weight')?.getArgument(0) ?? d.fontWeight),
+		fontStyle: String(
+			c.findNodeByName('font-style')?.getArgument(0) ?? d.fontStyle,
+		) as Style['fontStyle'],
+		textSize: Number(c.findNodeByName('text-size')?.getArgument(0) ?? d.textSize),
+		textColor: String(c.findNodeByName('text-color')?.getArgument(0) ?? d.textColor),
+		darkTextColor: String(c.findNodeByName('dark-text-color')?.getArgument(0) ?? d.darkTextColor),
+		outlineWidth: Number(c.findNodeByName('outline-width')?.getArgument(0) ?? d.outlineWidth),
+		outlineColor: String(c.findNodeByName('outline-color')?.getArgument(0) ?? d.outlineColor),
 		textAlign: String(
-			node.children.findNodeByName('text-align')?.getArgument(0) ?? d.textAlign,
+			c.findNodeByName('text-align')?.getArgument(0) ?? d.textAlign,
 		) as Style['textAlign'],
 		verticalPosition: String(
-			node.children.findNodeByName('vertical-position')?.getArgument(0) ?? d.verticalPosition,
+			c.findNodeByName('vertical-position')?.getArgument(0) ?? d.verticalPosition,
 		) as Style['verticalPosition'],
-		lineSpacing: Number(
-			node.children.findNodeByName('line-spacing')?.getArgument(0) ?? d.lineSpacing,
+		lineSpacing: Number(c.findNodeByName('line-spacing')?.getArgument(0) ?? d.lineSpacing),
+		letterSpacing: Number(c.findNodeByName('letter-spacing')?.getArgument(0) ?? d.letterSpacing),
+		padding: Number(c.findNodeByName('padding')?.getArgument(0) ?? d.padding),
+		fadeDuration: Number(c.findNodeByName('fade-duration')?.getArgument(0) ?? d.fadeDuration),
+		rubyFontFamily: String(
+			c.findNodeByName('ruby-font-family')?.getArgument(0) ?? d.rubyFontFamily,
 		),
-		letterSpacing: Number(
-			node.children.findNodeByName('letter-spacing')?.getArgument(0) ?? d.letterSpacing,
+		rubyFontWeight: Number(
+			c.findNodeByName('ruby-font-weight')?.getArgument(0) ?? d.rubyFontWeight,
 		),
-		padding: Number(node.children.findNodeByName('padding')?.getArgument(0) ?? d.padding),
-		fadeDuration: Number(
-			node.children.findNodeByName('fade-duration')?.getArgument(0) ?? d.fadeDuration,
+		rubyFontStyle: String(
+			c.findNodeByName('ruby-font-style')?.getArgument(0) ?? d.rubyFontStyle,
+		) as Style['rubyFontStyle'],
+		rubySize: Number(c.findNodeByName('ruby-size')?.getArgument(0) ?? d.rubySize),
+		rubyColor: String(c.findNodeByName('ruby-color')?.getArgument(0) ?? d.rubyColor),
+		rubyDarkColor: String(c.findNodeByName('ruby-dark-color')?.getArgument(0) ?? d.rubyDarkColor),
+		rubyOutlineColor: String(
+			c.findNodeByName('ruby-outline-color')?.getArgument(0) ?? d.rubyOutlineColor,
 		),
+		rubyOutlineWidth: Number(
+			c.findNodeByName('ruby-outline-width')?.getArgument(0) ?? d.rubyOutlineWidth,
+		),
+		rubyPosition: String(
+			c.findNodeByName('ruby-position')?.getArgument(0) ?? d.rubyPosition,
+		) as Style['rubyPosition'],
+		rubyGap: Number(c.findNodeByName('ruby-gap')?.getArgument(0) ?? d.rubyGap),
+		trFontFamily: String(c.findNodeByName('tr-font-family')?.getArgument(0) ?? d.trFontFamily),
+		trFontWeight: Number(c.findNodeByName('tr-font-weight')?.getArgument(0) ?? d.trFontWeight),
+		trFontStyle: String(
+			c.findNodeByName('tr-font-style')?.getArgument(0) ?? d.trFontStyle,
+		) as Style['trFontStyle'],
+		trSize: Number(c.findNodeByName('tr-size')?.getArgument(0) ?? d.trSize),
+		trColor: String(c.findNodeByName('tr-color')?.getArgument(0) ?? d.trColor),
+		trOutlineColor: String(
+			c.findNodeByName('tr-outline-color')?.getArgument(0) ?? d.trOutlineColor,
+		),
+		trOutlineWidth: Number(
+			c.findNodeByName('tr-outline-width')?.getArgument(0) ?? d.trOutlineWidth,
+		),
+		trPosition: String(
+			c.findNodeByName('tr-position')?.getArgument(0) ?? d.trPosition,
+		) as Style['trPosition'],
+		trGap: Number(c.findNodeByName('tr-gap')?.getArgument(0) ?? d.trGap),
 	}
 }
 
@@ -308,6 +374,9 @@ function readTextElements(doc: Document): TextElement[] {
 			y: Number(c.findNodeByName('y')?.getArgument(0) ?? d.y),
 			fontFamily: String(c.findNodeByName('font-family')?.getArgument(0) ?? d.fontFamily),
 			fontWeight: Number(c.findNodeByName('font-weight')?.getArgument(0) ?? d.fontWeight),
+			fontStyle: String(
+				c.findNodeByName('font-style')?.getArgument(0) ?? d.fontStyle,
+			) as TextElement['fontStyle'],
 			fontSize: Number(c.findNodeByName('font-size')?.getArgument(0) ?? d.fontSize),
 			color: String(c.findNodeByName('color')?.getArgument(0) ?? d.color),
 			outlineWidth: Number(c.findNodeByName('outline-width')?.getArgument(0) ?? d.outlineWidth),
@@ -318,6 +387,63 @@ function readTextElements(doc: Document): TextElement[] {
 	}
 
 	return elements
+}
+
+function readInterludes(doc: Document): InterludeTiming[] {
+	const node = doc.findNodeByName('interludes')
+	if (!node?.children) return []
+
+	const result: InterludeTiming[] = []
+	for (const child of node.children.findNodesByName('interlude')) {
+		const entries = child.getArgumentEntries()
+		if (entries.length < 1) continue
+		// interlude <index> [start=<s>] [end=<e>]
+		const index = Number(entries[0].getValue())
+		const startEntry = child.getProperty('start')
+		const endEntry = child.getProperty('end')
+		const it: InterludeTiming = { index }
+		if (startEntry != null) it.start = Number(startEntry)
+		if (endEntry != null) it.end = Number(endEntry)
+		result.push(it)
+	}
+	return result
+}
+
+function readCountdowns(doc: Document): Countdown[] {
+	const node = doc.findNodeByName('countdowns')
+	if (!node?.children) return []
+
+	const d = defaultCountdown
+	const countdowns: Countdown[] = []
+
+	for (const child of node.children.findNodesByName('countdown')) {
+		const c = child.children
+		if (!c) continue
+
+		countdowns.push({
+			id: String(c.findNodeByName('id')?.getArgument(0) ?? crypto.randomUUID()),
+			anchor: Number(c.findNodeByName('anchor')?.getArgument(0) ?? 0),
+			bpm: Number(c.findNodeByName('bpm')?.getArgument(0) ?? d.bpm),
+			start: Number(c.findNodeByName('start')?.getArgument(0) ?? 0),
+			end: Number(c.findNodeByName('end')?.getArgument(0) ?? 0),
+			x: Number(c.findNodeByName('x')?.getArgument(0) ?? d.x),
+			y: Number(c.findNodeByName('y')?.getArgument(0) ?? d.y),
+			fontFamily: String(c.findNodeByName('font-family')?.getArgument(0) ?? d.fontFamily),
+			fontWeight: Number(c.findNodeByName('font-weight')?.getArgument(0) ?? d.fontWeight),
+			fontStyle: String(
+				c.findNodeByName('font-style')?.getArgument(0) ?? d.fontStyle,
+			) as Countdown['fontStyle'],
+			fontSize: Number(c.findNodeByName('font-size')?.getArgument(0) ?? d.fontSize),
+			color: String(c.findNodeByName('color')?.getArgument(0) ?? d.color),
+			outlineWidth: Number(c.findNodeByName('outline-width')?.getArgument(0) ?? d.outlineWidth),
+			outlineColor: String(c.findNodeByName('outline-color')?.getArgument(0) ?? d.outlineColor),
+			opacity: Number(c.findNodeByName('opacity')?.getArgument(0) ?? d.opacity),
+			fadeIn: Number(c.findNodeByName('fade-in')?.getArgument(0) ?? d.fadeIn),
+			fadeOut: Number(c.findNodeByName('fade-out')?.getArgument(0) ?? d.fadeOut),
+		})
+	}
+
+	return countdowns
 }
 
 // ---------------------------------------------------------------------------
@@ -336,6 +462,15 @@ export function serializeProject(project: Project): string {
 	doc.appendNode(buildTimings(project.timing))
 	if (project.textElements.length > 0) {
 		doc.appendNode(buildTextElements(project.textElements))
+	}
+	if (project.interludes.length > 0) {
+		doc.appendNode(buildInterludes(project.interludes))
+	}
+	if (project.countdowns.length > 0) {
+		doc.appendNode(buildCountdowns(project.countdowns))
+	}
+	if (project.tempo.bpm > 0) {
+		doc.appendNode(buildTempo(project.tempo))
 	}
 
 	return format(doc)
@@ -375,6 +510,8 @@ function buildLayers(layers: BackgroundLayer[]): Node {
 				child.appendNode(nodeWithArg('color', layer.color))
 				if (layer.opacity !== 1) child.appendNode(nodeWithArg('opacity', layer.opacity))
 				if (layer.backdropBlur) child.appendNode(nodeWithArg('backdrop-blur', layer.backdropBlur))
+				if (layer.backdropBlurMode !== 'alpha')
+					child.appendNode(nodeWithArg('backdrop-blur-mode', layer.backdropBlurMode))
 				node.appendNode(child)
 				break
 			}
@@ -388,6 +525,8 @@ function buildLayers(layers: BackgroundLayer[]): Node {
 				child.appendNode(nodeWithArg('stop2', layer.stop2))
 				if (layer.opacity !== 1) child.appendNode(nodeWithArg('opacity', layer.opacity))
 				if (layer.backdropBlur) child.appendNode(nodeWithArg('backdrop-blur', layer.backdropBlur))
+				if (layer.backdropBlurMode !== 'alpha')
+					child.appendNode(nodeWithArg('backdrop-blur-mode', layer.backdropBlurMode))
 				node.appendNode(child)
 				break
 			}
@@ -452,12 +591,24 @@ function buildOverlay(overlay: Overlay): Node {
 	return node
 }
 
+function buildTempo(tempo: Tempo): Node {
+	const node = Node.create('tempo')
+	node.children = new Document()
+	node.appendNode(nodeWithArg('bpm', r4(tempo.bpm)))
+	node.appendNode(nodeWithArg('beats-per-measure', tempo.beatsPerMeasure))
+	node.appendNode(nodeWithArg('anchor', r4(tempo.anchor)))
+	return node
+}
+
 function buildStyle(style: Style): Node {
 	const node = Node.create('style')
 	node.children = new Document()
 	node.appendNode(nodeWithArg('font-family', style.fontFamily))
 	if (style.fontWeight !== defaultStyle.fontWeight) {
 		node.appendNode(nodeWithArg('font-weight', style.fontWeight))
+	}
+	if (style.fontStyle !== defaultStyle.fontStyle) {
+		node.appendNode(nodeWithArg('font-style', style.fontStyle))
 	}
 	node.appendNode(nodeWithArg('text-size', style.textSize))
 	node.appendNode(nodeWithArg('text-color', style.textColor))
@@ -474,6 +625,52 @@ function buildStyle(style: Style): Node {
 	if (style.fadeDuration) {
 		node.appendNode(nodeWithArg('fade-duration', style.fadeDuration))
 	}
+	const d = defaultStyle
+	if (style.rubyFontFamily !== d.rubyFontFamily) {
+		node.appendNode(nodeWithArg('ruby-font-family', style.rubyFontFamily))
+	}
+	if (style.rubyFontWeight !== d.rubyFontWeight) {
+		node.appendNode(nodeWithArg('ruby-font-weight', style.rubyFontWeight))
+	}
+	if (style.rubyFontStyle !== d.rubyFontStyle) {
+		node.appendNode(nodeWithArg('ruby-font-style', style.rubyFontStyle))
+	}
+	if (style.rubySize !== d.rubySize) node.appendNode(nodeWithArg('ruby-size', style.rubySize))
+	if (style.rubyColor !== d.rubyColor) node.appendNode(nodeWithArg('ruby-color', style.rubyColor))
+	if (style.rubyDarkColor !== d.rubyDarkColor) {
+		node.appendNode(nodeWithArg('ruby-dark-color', style.rubyDarkColor))
+	}
+	if (style.rubyOutlineColor !== d.rubyOutlineColor) {
+		node.appendNode(nodeWithArg('ruby-outline-color', style.rubyOutlineColor))
+	}
+	if (style.rubyOutlineWidth !== d.rubyOutlineWidth) {
+		node.appendNode(nodeWithArg('ruby-outline-width', style.rubyOutlineWidth))
+	}
+	if (style.rubyPosition !== d.rubyPosition) {
+		node.appendNode(nodeWithArg('ruby-position', style.rubyPosition))
+	}
+	if (style.rubyGap !== d.rubyGap) node.appendNode(nodeWithArg('ruby-gap', style.rubyGap))
+	if (style.trFontFamily !== d.trFontFamily) {
+		node.appendNode(nodeWithArg('tr-font-family', style.trFontFamily))
+	}
+	if (style.trFontWeight !== d.trFontWeight) {
+		node.appendNode(nodeWithArg('tr-font-weight', style.trFontWeight))
+	}
+	if (style.trFontStyle !== d.trFontStyle) {
+		node.appendNode(nodeWithArg('tr-font-style', style.trFontStyle))
+	}
+	if (style.trSize !== d.trSize) node.appendNode(nodeWithArg('tr-size', style.trSize))
+	if (style.trColor !== d.trColor) node.appendNode(nodeWithArg('tr-color', style.trColor))
+	if (style.trOutlineColor !== d.trOutlineColor) {
+		node.appendNode(nodeWithArg('tr-outline-color', style.trOutlineColor))
+	}
+	if (style.trOutlineWidth !== d.trOutlineWidth) {
+		node.appendNode(nodeWithArg('tr-outline-width', style.trOutlineWidth))
+	}
+	if (style.trPosition !== d.trPosition) {
+		node.appendNode(nodeWithArg('tr-position', style.trPosition))
+	}
+	if (style.trGap !== d.trGap) node.appendNode(nodeWithArg('tr-gap', style.trGap))
 	return node
 }
 
@@ -510,6 +707,21 @@ function buildTimings(timing: LineTiming[]): Node {
 	return node
 }
 
+function buildInterludes(interludes: InterludeTiming[]): Node {
+	const node = Node.create('interludes')
+	node.children = new Document()
+	for (const it of interludes) {
+		// Skip fully-auto entries — they carry no information.
+		if (it.start == null && it.end == null) continue
+		const child = Node.create('interlude')
+		child.addArgument(it.index)
+		if (it.start != null) child.setProperty('start', r4(it.start))
+		if (it.end != null) child.setProperty('end', r4(it.end))
+		node.appendNode(child)
+	}
+	return node
+}
+
 function buildTextElements(elements: TextElement[]): Node {
 	const node = Node.create('text-elements')
 	node.children = new Document()
@@ -528,11 +740,43 @@ function buildTextElements(elements: TextElement[]): Node {
 		child.appendNode(nodeWithArg('y', el.y))
 		if (el.fontFamily !== d.fontFamily) child.appendNode(nodeWithArg('font-family', el.fontFamily))
 		if (el.fontWeight !== d.fontWeight) child.appendNode(nodeWithArg('font-weight', el.fontWeight))
+		if (el.fontStyle !== d.fontStyle) child.appendNode(nodeWithArg('font-style', el.fontStyle))
 		if (el.fontSize !== d.fontSize) child.appendNode(nodeWithArg('font-size', el.fontSize))
 		child.appendNode(nodeWithArg('color', el.color))
 		if (el.outlineWidth) child.appendNode(nodeWithArg('outline-width', el.outlineWidth))
 		if (el.outlineWidth) child.appendNode(nodeWithArg('outline-color', el.outlineColor))
 		if (el.opacity !== d.opacity) child.appendNode(nodeWithArg('opacity', el.opacity))
+		node.appendNode(child)
+	}
+
+	return node
+}
+
+function buildCountdowns(countdowns: Countdown[]): Node {
+	const node = Node.create('countdowns')
+	node.children = new Document()
+	const d = defaultCountdown
+
+	for (const cd of countdowns) {
+		const child = Node.create('countdown')
+		child.children = new Document()
+		child.appendNode(nodeWithArg('id', cd.id))
+		child.appendNode(nodeWithArg('anchor', r4(cd.anchor)))
+		child.appendNode(nodeWithArg('bpm', r4(cd.bpm)))
+		child.appendNode(nodeWithArg('start', r4(cd.start)))
+		child.appendNode(nodeWithArg('end', r4(cd.end)))
+		child.appendNode(nodeWithArg('x', cd.x))
+		child.appendNode(nodeWithArg('y', cd.y))
+		if (cd.fontFamily !== d.fontFamily) child.appendNode(nodeWithArg('font-family', cd.fontFamily))
+		if (cd.fontWeight !== d.fontWeight) child.appendNode(nodeWithArg('font-weight', cd.fontWeight))
+		if (cd.fontStyle !== d.fontStyle) child.appendNode(nodeWithArg('font-style', cd.fontStyle))
+		if (cd.fontSize !== d.fontSize) child.appendNode(nodeWithArg('font-size', cd.fontSize))
+		child.appendNode(nodeWithArg('color', cd.color))
+		if (cd.outlineWidth) child.appendNode(nodeWithArg('outline-width', cd.outlineWidth))
+		if (cd.outlineWidth) child.appendNode(nodeWithArg('outline-color', cd.outlineColor))
+		if (cd.opacity !== d.opacity) child.appendNode(nodeWithArg('opacity', cd.opacity))
+		if (cd.fadeIn !== d.fadeIn) child.appendNode(nodeWithArg('fade-in', r4(cd.fadeIn)))
+		if (cd.fadeOut !== d.fadeOut) child.appendNode(nodeWithArg('fade-out', r4(cd.fadeOut)))
 		node.appendNode(child)
 	}
 

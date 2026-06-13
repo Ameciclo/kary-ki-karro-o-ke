@@ -1,0 +1,23 @@
+# kary-render socket-activation unit (user service).
+#
+# Install:
+#   mkdir -p ~/.config/systemd/user
+#   cp kary-render.socket kary-render.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now kary-render.socket
+#
+# The socket owns 127.0.0.1:9783 and stays armed even while the service is
+# stopped. The first connection (e.g. the web app's /health probe) starts
+# kary-render.service and hands it this listening fd; the daemon shuts itself
+# down again after its idle timeout, leaving the socket to wake it next time.
+
+[Unit]
+Description=kary-render daemon socket
+
+[Socket]
+ListenStream=127.0.0.1:9783
+
+[Install]
+WantedBy=sockets.target
+
+# code: lang=ini

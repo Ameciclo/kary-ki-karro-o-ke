@@ -293,6 +293,8 @@ export interface ProjectSummary {
 	id: string
 	title: string
 	artist: string
+	/** Last-modified time of project.kdl in OPFS (epoch ms). 0 if unknown. */
+	modifiedAt: number
 }
 
 /** Load just the metadata for all projects (for the home page listing). */
@@ -312,10 +314,11 @@ export async function listProjectSummaries(): Promise<ProjectSummary[]> {
 				id,
 				title: project.metadata.title,
 				artist: project.metadata.artist,
+				modifiedAt: file.lastModified,
 			})
 		} catch {
 			// Skip corrupted projects
-			summaries.push({ id, title: '(corrupted)', artist: '' })
+			summaries.push({ id, title: '(corrupted)', artist: '', modifiedAt: 0 })
 		}
 	}
 

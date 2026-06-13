@@ -4,10 +4,10 @@
 // drawBackground() logic.
 // ---------------------------------------------------------------------------
 
-use crate::isa::BgLayerDef;
+use crate::isa::{BackdropBlurMode, BgLayerDef};
 use csscolorparser::Color;
 use rayon::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use tiny_skia::{
     GradientStop, LinearGradient, Paint, Pixmap, PixmapPaint, PixmapRef, SpreadMode, Transform,
 };
@@ -34,6 +34,7 @@ pub fn draw_background(
     layers: &[BgLayerDef],
     images: &HashMap<String, Pixmap>,
     video_frames: &HashMap<String, Pixmap>,
+    hidden_videos: &HashSet<String>,
     width: u32,
     height: u32,
     blur_bufs: &mut BlurBuffers,
@@ -52,6 +53,7 @@ pub fn draw_background(
                 color,
                 opacity,
                 backdrop_blur,
+                backdrop_blur_mode,
             } => {
                 if *backdrop_blur > 0.0 {
                     let color_clone = color.clone();
@@ -59,6 +61,7 @@ pub fn draw_background(
                     apply_backdrop_blur(
                         target,
                         *backdrop_blur,
+                        *backdrop_blur_mode,
                         width,
                         height,
                         blur_bufs,
@@ -85,6 +88,7 @@ pub fn draw_background(
                 stop2,
                 opacity,
                 backdrop_blur,
+                backdrop_blur_mode,
             } => {
                 if *backdrop_blur > 0.0 {
                     let c1 = color1.clone();
@@ -96,6 +100,7 @@ pub fn draw_background(
                     apply_backdrop_blur(
                         target,
                         *backdrop_blur,
+                        *backdrop_blur_mode,
                         width,
                         height,
                         blur_bufs,
@@ -134,7 +139,9 @@ pub fn draw_background(
             BgLayerDef::Video {
                 media_ref, opacity, ..
             } => {
-                if let Some(frame) = video_frames.get(media_ref) {
+                if !hidden_videos.contains(media_ref)
+                    && let Some(frame) = video_frames.get(media_ref)
+                {
                     draw_video_layer(target, frame.as_ref(), *opacity, width, height);
                 }
             }
@@ -381,6 +388,7 @@ impl BlurBuffers {
 pub fn apply_backdrop_blur(
     target: &mut Pixmap,
     blur_radius: f64,
+    mask_mode: BackdropBlurMode,
     width: u32,
     height: u32,
     bufs: &mut BlurBuffers,
@@ -422,7 +430,12 @@ pub fn apply_backdrop_blur(
     // 3. Get or create cached mask + compute first opaque row
     if !bufs.cached_masks.contains_key(&layer_idx) {
         let mut mask = Pixmap::new(width, height).unwrap();
-        draw_mask(&mut mask, width, height);
+        match mask_mode {
+            // 'screen' blurs the whole frame: opaque mask everywhere.
+            BackdropBlurMode::Screen => mask.fill(tiny_skia::Color::WHITE),
+            // 'alpha' masks the blurred backdrop by the layer's own shape/alpha.
+            BackdropBlurMode::Alpha => draw_mask(&mut mask, width, height),
+        }
         let mask_bytes = mask.take();
 
         // Scan for first row with any non-zero alpha

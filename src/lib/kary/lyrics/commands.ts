@@ -32,6 +32,36 @@ export interface CommandDef {
 }
 
 // ---------------------------------------------------------------------------
+// Interlude widget constants
+// ---------------------------------------------------------------------------
+
+/** Valid interlude indicator styles. */
+export const INTERLUDE_STYLES = ['dots', 'progress'] as const
+export type InterludeStyle = (typeof INTERLUDE_STYLES)[number]
+
+/** Default indicator style when none is given. */
+export const DEFAULT_INTERLUDE_STYLE: InterludeStyle = 'dots'
+
+/** Default dot count for the `dots` style. */
+export const DEFAULT_INTERLUDE_COUNT = 4
+
+/** Fill modes for the `dots` style. `fade` = per-dot color blend, `wipe` = row-wide sharp boundary. */
+export const INTERLUDE_FILL_MODES = ['fade', 'wipe'] as const
+export type InterludeFillMode = (typeof INTERLUDE_FILL_MODES)[number]
+
+/** Default fill mode for the `dots` style. */
+export const DEFAULT_INTERLUDE_FILL: InterludeFillMode = 'fade'
+
+/** Default bar width (fraction of usable width) for the `progress` style. */
+export const DEFAULT_PROGRESS_SIZE = 0.5
+
+/**
+ * Gaps shorter than this (seconds) trigger a warning — an interlude widget
+ * doesn't make sense for a brief breath between lines.
+ */
+export const MIN_INTERLUDE_GAP = 3
+
+// ---------------------------------------------------------------------------
 // Built-in command definitions
 // ---------------------------------------------------------------------------
 
@@ -91,6 +121,67 @@ export const COMMANDS: CommandDef[] = [
 		description:
 			"Insert a batch lyric break. Ends a line batch here and inserts blank lines to fill the rest of the batch, so that the next line batch starts at a better point. Useful for sections with lines that don't fit well into the batch size.\n\nSection headers automatically trigger batch breaks, so this is mainly for manual control over batch breaks within verses.",
 		params: [],
+	},
+	{
+		name: 'interlude',
+		aliases: [],
+		description:
+			'Insert an interlude widget that fills the instrumental gap between the surrounding lyric blocks with a centered indicator (default: progress dots). Implies a `break` — preceding lyrics clear and the next verse restarts from the top. The window is auto-derived from the gap (last fade-out → next fade-in) and clamped to the media bounds at song edges; it can be overridden by dragging its handles on the timeline.\n\nStyles: `dots` (a row of dots; second arg = count, third arg = fill mode `fade`|`wipe`) and `progress` (a horizontal bar; second arg = width as a fraction of the usable width, 0–1).',
+		params: [
+			{
+				name: 'style',
+				types: ['ident'],
+				optional: true,
+				description: 'Indicator style: `dots` or `progress`.',
+			},
+			{
+				name: 'count | size',
+				types: ['number'],
+				optional: true,
+				description:
+					'For `dots`: number of dots. For `progress`: bar width as a fraction of usable width (0–1).',
+			},
+			{
+				name: 'fill',
+				types: ['ident'],
+				optional: true,
+				description: 'For `dots` only: fill mode `fade` (color blend) or `wipe` (sharp boundary).',
+			},
+		],
+	},
+	{
+		name: 'whitespace',
+		aliases: ['ws'],
+		description:
+			'Toggle inter-token whitespace rendering for subsequent lyric lines. `discard` collapses whitespace between primary tokens (useful for CJK scripts with ruby annotation); `keep` restores normal spacing. In `discard` mode a gap is kept (a real space) at any non-CJK boundary and collapsed only between two CJK characters; override per-gap with `^` (force tight) or `|` (force space), e.g. `愛^してる`, `海|山`. Escape a literal marker as `\\^` / `\\|`. Sticky — persists until the opposite mode is set.',
+		params: [
+			{
+				name: 'mode',
+				types: ['ident'],
+				description: '`discard` or `keep`.',
+			},
+		],
+	},
+	{
+		name: 'ruby',
+		aliases: [],
+		description:
+			'Subline marker for ruby annotations (e.g. pinyin or furigana). Must appear at the start of an indented subline directly under a primary lyric line. Ruby tokens are bound by whitespace index to primary tokens; use `_` to skip a slot. Inheriting word timings, ruby wipes in lockstep with the primary karaoke fill.',
+		params: [],
+	},
+	{
+		name: 'tr',
+		aliases: [],
+		description:
+			'Subline marker for an untimed translation. Must appear at the start of an indented subline directly under a primary lyric line. Optional language tag (e.g. `[tr en]`) is parsed and preserved on the AST but currently does not affect rendering.',
+		params: [
+			{
+				name: 'lang',
+				types: ['ident'],
+				optional: true,
+				description: 'Language tag (BCP 47 short code such as `en`, `ja`, `zh`).',
+			},
+		],
 	},
 ]
 
@@ -203,6 +294,54 @@ export function validateCommand(node: CommandNode): Diagnostic[] {
 	return diagnostics
 }
 
+/** Validate the style-specific positional args of an `[interlude]` command. */
+function validateInterludeArgs(args: CommandArg[]): Diagnostic[] {
+	const diagnostics: Diagnostic[] = []
+	const styleArg = args[0]
+	const style: InterludeStyle =
+		styleArg && styleArg.kind === 'ident'
+			? (styleArg.value as InterludeStyle)
+			: DEFAULT_INTERLUDE_STYLE
+
+	if (styleArg && styleArg.kind === 'ident' && !INTERLUDE_STYLES.includes(style)) {
+		diagnostics.push({
+			message: `\`interlude\` style must be one of ${INTERLUDE_STYLES.map((s) => `\`${s}\``).join(', ')}, got \`${styleArg.value}\`.`,
+			range: styleArg.range,
+			severity: 'error',
+			code: 'interlude-style',
+		})
+		return diagnostics
+	}
+
+	if (style === 'progress') {
+		const sizeArg = args[1]
+		if (sizeArg && sizeArg.kind === 'number' && (sizeArg.value <= 0 || sizeArg.value > 1)) {
+			diagnostics.push({
+				message: `\`progress\` size must be in the range (0, 1], got \`${sizeArg.value}\`.`,
+				range: sizeArg.range,
+				severity: 'error',
+				code: 'interlude-size',
+			})
+		}
+	} else {
+		const fillArg = args[2]
+		if (
+			fillArg &&
+			fillArg.kind === 'ident' &&
+			!INTERLUDE_FILL_MODES.includes(fillArg.value as InterludeFillMode)
+		) {
+			diagnostics.push({
+				message: `\`dots\` fill mode must be one of ${INTERLUDE_FILL_MODES.map((s) => `\`${s}\``).join(', ')}, got \`${fillArg.value}\`.`,
+				range: fillArg.range,
+				severity: 'error',
+				code: 'interlude-fill',
+			})
+		}
+	}
+
+	return diagnostics
+}
+
 /**
  * Validate an entire parsed lyrics document.
  * Returns all diagnostics across every command node, including inline commands
@@ -213,18 +352,48 @@ export function validateDocument(nodes: LyricsNode[]): Diagnostic[] {
 	for (const node of nodes) {
 		if (node.type === 'command') {
 			diagnostics.push(...validateCommand(node))
+			if (node.name === 'ruby' || node.name === 'tr') {
+				diagnostics.push({
+					message: `\`${node.name}\` is a subline marker; it must appear at the start of an indented subline directly under a primary lyric line, not on its own line.`,
+					range: node.nameRange,
+					severity: 'warning',
+					code: 'subline-marker-standalone',
+				})
+			}
+			if (node.name === 'whitespace' && node.args[0]) {
+				const a = node.args[0]
+				if (a.kind === 'ident' && a.value !== 'discard' && a.value !== 'keep') {
+					diagnostics.push({
+						message: `\`whitespace\` mode must be \`discard\` or \`keep\`, got \`${a.value}\`.`,
+						range: a.range,
+						severity: 'error',
+						code: 'whitespace-mode',
+					})
+				}
+			}
+			if (node.name === 'interlude') {
+				diagnostics.push(...validateInterludeArgs(node.args))
+			}
 			continue
 		}
 		if (node.type === 'lyric') {
 			for (const seg of node.segments) {
 				if (seg.type !== 'command') continue
 				diagnostics.push(...validateCommand(seg))
-				if (seg.name === 'break' || seg.name === 'batchbreak') {
+				if (seg.name === 'break' || seg.name === 'batchbreak' || seg.name === 'interlude') {
 					diagnostics.push({
 						message: `\`${seg.name}\` is only meaningful between lyric lines; it has no effect when placed inline.`,
 						range: seg.nameRange,
 						severity: 'warning',
 						code: 'break-inside-lyric',
+					})
+				}
+				if (seg.name === 'ruby' || seg.name === 'tr') {
+					diagnostics.push({
+						message: `\`${seg.name}\` is a subline marker; place it at the start of an indented subline under this primary line, not inline.`,
+						range: seg.nameRange,
+						severity: 'warning',
+						code: 'subline-marker-inline',
 					})
 				}
 			}

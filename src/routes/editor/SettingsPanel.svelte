@@ -169,7 +169,19 @@
 						oninput={markDirty}
 					/>
 				</label>
-				<div class="grid grid-cols-3 gap-2">
+				<div class="grid grid-cols-4 gap-2">
+					<label class="block">
+						<span class="text-xs text-zinc-400">Style</span>
+						<select
+							class="mt-1 block w-full rounded bg-zinc-800 px-2 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.fontStyle}
+							onchange={markDirty}
+						>
+							<option value="normal">Normal</option>
+							<option value="italic">Italic</option>
+							<option value="oblique">Oblique</option>
+						</select>
+					</label>
 					<label class="block">
 						<span class="text-xs text-zinc-400">Size (px)</span>
 						<input
@@ -269,6 +281,253 @@
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
 							bind:value={style.outlineWidth}
+							onchange={markDirty}
+							min="0"
+							max="20"
+						/>
+					</label>
+				</div>
+			</fieldset>
+
+			<fieldset class="space-y-2">
+				<legend class="font-semibold text-zinc-300">Ruby subline</legend>
+				<p class="text-xs text-zinc-500">
+					Word-aligned annotation drawn above primary lyrics (e.g. pinyin, furigana). Inherits
+					per-word karaoke wipe.
+				</p>
+				<label class="block">
+					<span class="text-xs text-zinc-400">Font family (blank = inherit)</span>
+					<input
+						type="text"
+						class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+						bind:value={style.rubyFontFamily}
+						oninput={markDirty}
+						placeholder={style.fontFamily}
+					/>
+				</label>
+				<div class="grid grid-cols-4 gap-2">
+					<label class="block">
+						<span class="text-xs text-zinc-400">Style</span>
+						<select
+							class="mt-1 block w-full rounded bg-zinc-800 px-2 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.rubyFontStyle}
+							onchange={markDirty}
+						>
+							<option value="normal">Normal</option>
+							<option value="italic">Italic</option>
+							<option value="oblique">Oblique</option>
+						</select>
+					</label>
+					<label class="block">
+						<span class="text-xs text-zinc-400">Size (× text size)</span>
+						<input
+							type="number"
+							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.rubySize}
+							onchange={markDirty}
+							min="0.1"
+							max="2"
+							step="0.05"
+						/>
+					</label>
+					<label class="block">
+						<span class="text-xs text-zinc-400">Weight</span>
+						<input
+							type="number"
+							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.rubyFontWeight}
+							onchange={markDirty}
+							min="100"
+							max="900"
+							step="50"
+						/>
+					</label>
+					<label class="block">
+						<span class="text-xs text-zinc-400">Gap above (px)</span>
+						<input
+							type="number"
+							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.rubyGap}
+							onchange={markDirty}
+							min="0"
+							max="200"
+						/>
+					</label>
+				</div>
+				<div class="grid grid-cols-2 gap-2">
+					<label class="block">
+						<span class="text-xs text-zinc-400">Active color</span>
+						<div class="mt-1 flex items-center gap-2">
+							<input
+								type="color"
+								class="h-8 w-8 shrink-0 cursor-pointer rounded border border-zinc-600 bg-zinc-800"
+								bind:value={style.rubyColor}
+								onchange={markDirty}
+							/>
+							<input
+								type="text"
+								class="block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+								bind:value={style.rubyColor}
+								oninput={markDirty}
+							/>
+						</div>
+					</label>
+					<label class="block">
+						<span class="text-xs text-zinc-400">Inactive color</span>
+						<div class="mt-1 flex items-center gap-2">
+							<input
+								type="color"
+								class="h-8 w-8 shrink-0 cursor-pointer rounded border border-zinc-600 bg-zinc-800"
+								bind:value={style.rubyDarkColor}
+								onchange={markDirty}
+							/>
+							<input
+								type="text"
+								class="block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+								bind:value={style.rubyDarkColor}
+								oninput={markDirty}
+							/>
+						</div>
+					</label>
+				</div>
+				<div class="grid grid-cols-[1fr_auto] gap-2">
+					<label class="block">
+						<span class="text-xs text-zinc-400">Outline color</span>
+						<div class="mt-1 flex items-center gap-2">
+							<input
+								type="color"
+								class="h-8 w-8 shrink-0 cursor-pointer rounded border border-zinc-600 bg-zinc-800"
+								bind:value={style.rubyOutlineColor}
+								onchange={markDirty}
+							/>
+							<input
+								type="text"
+								class="block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+								bind:value={style.rubyOutlineColor}
+								oninput={markDirty}
+							/>
+						</div>
+					</label>
+					<label class="block">
+						<span class="text-xs text-zinc-400">Outline width</span>
+						<input
+							type="number"
+							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.rubyOutlineWidth}
+							onchange={markDirty}
+							min="0"
+							max="20"
+						/>
+					</label>
+				</div>
+			</fieldset>
+
+			<fieldset class="space-y-2">
+				<legend class="font-semibold text-zinc-300">Translation subline</legend>
+				<p class="text-xs text-zinc-500">
+					Untimed caption drawn below primary lyrics. Always fully visible while the primary line is
+					on screen; fades with line.
+				</p>
+				<label class="block">
+					<span class="text-xs text-zinc-400">Font family (blank = inherit)</span>
+					<input
+						type="text"
+						class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+						bind:value={style.trFontFamily}
+						oninput={markDirty}
+						placeholder={style.fontFamily}
+					/>
+				</label>
+				<div class="grid grid-cols-4 gap-2">
+					<label class="block">
+						<span class="text-xs text-zinc-400">Style</span>
+						<select
+							class="mt-1 block w-full rounded bg-zinc-800 px-2 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.trFontStyle}
+							onchange={markDirty}
+						>
+							<option value="normal">Normal</option>
+							<option value="italic">Italic</option>
+							<option value="oblique">Oblique</option>
+						</select>
+					</label>
+					<label class="block">
+						<span class="text-xs text-zinc-400">Size (× text size)</span>
+						<input
+							type="number"
+							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.trSize}
+							onchange={markDirty}
+							min="0.1"
+							max="2"
+							step="0.05"
+						/>
+					</label>
+					<label class="block">
+						<span class="text-xs text-zinc-400">Weight</span>
+						<input
+							type="number"
+							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.trFontWeight}
+							onchange={markDirty}
+							min="100"
+							max="900"
+							step="50"
+						/>
+					</label>
+					<label class="block">
+						<span class="text-xs text-zinc-400">Gap below (px)</span>
+						<input
+							type="number"
+							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.trGap}
+							onchange={markDirty}
+							min="0"
+							max="200"
+						/>
+					</label>
+				</div>
+				<label class="block">
+					<span class="text-xs text-zinc-400">Text color</span>
+					<div class="mt-1 flex items-center gap-2">
+						<input
+							type="color"
+							class="h-8 w-8 shrink-0 cursor-pointer rounded border border-zinc-600 bg-zinc-800"
+							bind:value={style.trColor}
+							onchange={markDirty}
+						/>
+						<input
+							type="text"
+							class="block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.trColor}
+							oninput={markDirty}
+						/>
+					</div>
+				</label>
+				<div class="grid grid-cols-[1fr_auto] gap-2">
+					<label class="block">
+						<span class="text-xs text-zinc-400">Outline color</span>
+						<div class="mt-1 flex items-center gap-2">
+							<input
+								type="color"
+								class="h-8 w-8 shrink-0 cursor-pointer rounded border border-zinc-600 bg-zinc-800"
+								bind:value={style.trOutlineColor}
+								onchange={markDirty}
+							/>
+							<input
+								type="text"
+								class="block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+								bind:value={style.trOutlineColor}
+								oninput={markDirty}
+							/>
+						</div>
+					</label>
+					<label class="block">
+						<span class="text-xs text-zinc-400">Outline width</span>
+						<input
+							type="number"
+							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={style.trOutlineWidth}
 							onchange={markDirty}
 							min="0"
 							max="20"

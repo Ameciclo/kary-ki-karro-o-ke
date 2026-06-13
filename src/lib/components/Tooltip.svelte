@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom'
 	import { type Snippet } from 'svelte'
 
 	interface Props {
@@ -12,32 +13,38 @@
 
 	$effect(() => {
 		if (!target || !tooltip) return
+		const targetEl = target
+		const tooltipEl = tooltip
 
-		function generateId() {
-			const random = Math.random().toString(36).substring(2, 8)
-			return `--tooltip-${random}`
+		let cleanupAutoUpdate: (() => void) | undefined
+
+		function reposition() {
+			computePosition(targetEl, tooltipEl, {
+				placement: 'top',
+				middleware: [offset(8), flip(), shift({ padding: 8 })],
+			}).then(({ x, y }) => {
+				tooltipEl.style.left = `${x}px`
+				tooltipEl.style.top = `${y}px`
+			})
 		}
-
-		const id = generateId()
-
-		target.style.setProperty('anchor-name', id)
-		tooltip.style.setProperty('position-anchor', id)
 
 		function showPopover() {
-			tooltip?.showPopover()
+			tooltipEl.showPopover()
+			cleanupAutoUpdate = autoUpdate(targetEl, tooltipEl, reposition)
 		}
 		function hidePopover() {
-			tooltip?.hidePopover()
+			tooltipEl.hidePopover()
+			cleanupAutoUpdate?.()
+			cleanupAutoUpdate = undefined
 		}
 
-		target.addEventListener('pointerenter', showPopover)
-		target.addEventListener('pointerleave', hidePopover)
+		targetEl.addEventListener('pointerenter', showPopover)
+		targetEl.addEventListener('pointerleave', hidePopover)
 
 		return () => {
-			target.style.removeProperty('anchor-name')
-			tooltip?.style.removeProperty('position-anchor')
-			target.removeEventListener('pointerenter', showPopover)
-			target.removeEventListener('pointerleave', hidePopover)
+			cleanupAutoUpdate?.()
+			targetEl.removeEventListener('pointerenter', showPopover)
+			targetEl.removeEventListener('pointerleave', hidePopover)
 		}
 	})
 </script>
@@ -52,11 +59,13 @@
 
 <style lang="postcss">
 	.tooltip {
+		margin: 0;
 		inset: auto;
-		position-area: top;
+		position: fixed;
+		top: 0;
+		left: 0;
 		width: unset;
 		opacity: 0;
-		bottom: calc(anchor(top) + 8px);
 		@apply transition-opacity duration-150;
 
 		&:popover-open {

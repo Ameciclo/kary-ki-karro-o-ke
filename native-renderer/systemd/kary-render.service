@@ -1,0 +1,22 @@
+# kary-render daemon (user service), started on demand by kary-render.socket.
+#
+# Socket-activated: do NOT pass --port here; the daemon inherits the listening
+# fd from the socket unit. It exits after --idle-timeout seconds of no activity
+# and is re-launched on the next request.
+#
+# Ensure your user manager has display environment variables set up correctly
+# so it can open the save dialog when requested. For example:
+#    systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY
+#
+# Do not enable this service directly; enable/start kary-render.socket instead.
+
+[Unit]
+Description=kary-render native renderer daemon
+Requires=kary-render.socket
+After=kary-render.socket
+
+[Service]
+Type=exec
+ExecStart=%h/.local/share/cargo/bin/kary-render serve --idle-timeout 300
+
+# code: lang=ini

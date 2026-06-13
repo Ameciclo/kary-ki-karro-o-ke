@@ -99,17 +99,52 @@ export interface InlineCommentSegment {
  */
 export type LyricSegment = TextSegment | CommandNode | InlineCommentSegment
 
+/**
+ * Per-boundary whitespace handling for `[whitespace discard]` mode.
+ * `auto` collapses iff both sides are CJK; `tight` always collapses; `space`
+ * always renders a space glyph. One entry per inter-token boundary.
+ */
+export type GapKind = 'auto' | 'tight' | 'space'
+
 export interface LyricLineNode {
 	type: 'lyric'
 	/**
 	 * Concatenated plain-text content of all TextSegments, with whitespace
 	 * preserved where inline commands or inline comments were stripped.
+	 * Whitespace-discard markers (`^`/`|`) are stripped here (escaped `\^`/`\|`
+	 * survive as literal chars); their intent is captured in `gaps`.
 	 * Provided for backward compatibility with consumers that don't care
 	 * about inline structure.
 	 */
 	text: string
+	/**
+	 * Whitespace-discard gap kind per inter-token boundary, length
+	 * `tokens - 1` (tokens = `text.split(/\s+/)`). Only consulted in discard
+	 * mode; ignored in keep mode.
+	 */
+	gaps: GapKind[]
 	/** Ordered inline segments: text runs, inline commands, inline comments. */
 	segments: LyricSegment[]
+	/** Attached sublines (ruby/translation). Max 1 ruby + 1 tr. */
+	sublines: SublineNode[]
+	range: Range
+}
+
+// -- Subline nodes (attached to a parent LyricLineNode) ---------------------
+
+export type SublineKind = 'ruby' | 'tr'
+
+export interface SublineNode {
+	type: 'subline'
+	kind: SublineKind
+	/** Optional language tag from `[tr en]` — parsed but v1-inert. */
+	langTag?: string
+	/** Escape-resolved, comment-stripped body text. */
+	text: string
+	/** Whitespace-split tokens. Meaningful for `kind === 'ruby'`. */
+	tokens: string[]
+	/** Width of the leading indent (spaces/tabs counted as 1 each). */
+	indent: number
 	range: Range
 }
 

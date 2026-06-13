@@ -9,7 +9,7 @@
 	import { goto } from '$app/navigation'
 	import Button from '$lib/components/Button.svelte'
 	import type { AudioEntry, BackgroundLayer, Project } from '$lib/kary/kary'
-	import { defaultColorLayer, defaultOverlay, defaultStyle } from '$lib/kary/defaults'
+	import { defaultColorLayer, defaultOverlay, defaultStyle, defaultTempo } from '$lib/kary/defaults'
 	import {
 		createProject,
 		generateProjectId,
@@ -143,6 +143,9 @@
 				lyrics: '',
 				timing: [],
 				textElements: [],
+				interludes: [],
+				countdowns: [],
+				tempo: { ...defaultTempo },
 			}
 
 			// Create project in OPFS

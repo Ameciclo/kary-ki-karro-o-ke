@@ -8,7 +8,7 @@
 </script>
 
 <svelte:head>
-	<title>kary</title>
+	<title>{import.meta.env.DEV && '[dev] '}kary</title>
 </svelte:head>
 
 <div class="app scheme-dark">

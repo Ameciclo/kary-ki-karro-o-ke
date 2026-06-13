@@ -102,6 +102,7 @@ describe('KDL serialization', () => {
 			color: '#000000',
 			opacity: 1,
 			backdropBlur: 0,
+			backdropBlurMode: 'alpha',
 		})
 		expect(project.layers[1]).toEqual({
 			kind: 'video',
@@ -175,6 +176,7 @@ describe('KDL serialization', () => {
 			color: '#111111',
 			opacity: 1,
 			backdropBlur: 0,
+			backdropBlurMode: 'alpha',
 		})
 		expect(project.layers[1]).toEqual({
 			kind: 'video',
@@ -206,6 +208,7 @@ describe('KDL serialization', () => {
 			stop2: 1,
 			opacity: 0.5,
 			backdropBlur: 10,
+			backdropBlurMode: 'alpha',
 		})
 		const output = serializeProject(project)
 		const roundTripped = deserializeProject(output)
@@ -219,6 +222,7 @@ describe('KDL serialization', () => {
 			stop2: 1,
 			opacity: 0.5,
 			backdropBlur: 10,
+			backdropBlurMode: 'alpha',
 		})
 	})
 
@@ -332,5 +336,43 @@ describe('KDL serialization', () => {
 			y: -50,
 			rotation: 45,
 		})
+	})
+
+	it('round-trips countdowns', () => {
+		const project = deserializeProject(sampleKdl)
+		const countdown = {
+			id: 'cd-1',
+			anchor: 12.5,
+			bpm: 120,
+			start: 12.5,
+			end: 14.5,
+			x: 0.5,
+			y: 0.5,
+			fontFamily: 'Inter Display',
+			fontWeight: 700,
+			fontStyle: 'normal' as const,
+			fontSize: 240,
+			color: '#ffffff',
+			outlineWidth: 3,
+			outlineColor: '#000000',
+			opacity: 1,
+			fadeIn: 0,
+			fadeOut: 0,
+		}
+		project.countdowns.push(countdown)
+		const roundTripped = deserializeProject(serializeProject(project))
+		expect(roundTripped.countdowns).toEqual([countdown])
+	})
+
+	it('round-trips tempo', () => {
+		const project = deserializeProject(sampleKdl)
+		project.tempo = { bpm: 128.5, beatsPerMeasure: 3, anchor: 1.25 }
+		const roundTripped = deserializeProject(serializeProject(project))
+		expect(roundTripped.tempo).toEqual(project.tempo)
+	})
+
+	it('defaults tempo when absent', () => {
+		const project = deserializeProject(sampleKdl)
+		expect(project.tempo).toEqual({ bpm: 0, beatsPerMeasure: 4, anchor: 0 })
 	})
 })

@@ -1,12 +1,16 @@
 <script lang="ts">
-	import type { LayoutIssue } from '$lib/kary/layout-issues'
-	import type { DisplayLine, Segment } from '$lib/kary/lyrics/layout'
-	import { buildPaddedLines } from '$lib/kary/lyrics/layout'
+	import { detectLayoutIssues } from '$lib/kary/layout-issues'
+	import type { Segment } from '$lib/kary/lyrics/layout'
+	import { buildPaddedLines, computeLineHeight } from '$lib/kary/lyrics/layout'
 	import {
+		assignSlotPositions,
 		computeSegmentEvents,
 		querySegmentSlots,
 		type SlotSnapshot,
 	} from '$lib/kary/lyrics/slots'
+	import { compile } from '$lib/kary/export/compiler'
+	import { ProgramRenderer } from '$lib/kary/render/renderer'
+	import { buildStaticSlotStates } from '$lib/kary/render/static'
 	import { onMount, untrack } from 'svelte'
 	import {
 		appSettings,
@@ -15,7 +19,18 @@
 		lyricsSegments,
 		parsedLyrics,
 		saveAppSettings,
+		togglePlayback,
+		skipBackward,
+		skipForward,
+		setPlaybackRate,
+		seekTo,
 	} from './state.svelte'
+	import CornersOutIcon from 'phosphor-svelte/lib/CornersOutIcon'
+	import CornersInIcon from 'phosphor-svelte/lib/CornersInIcon'
+	import PlayIcon from 'phosphor-svelte/lib/PlayIcon'
+	import PauseIcon from 'phosphor-svelte/lib/PauseIcon'
+	import RewindIcon from 'phosphor-svelte/lib/RewindIcon'
+	import FastForwardIcon from 'phosphor-svelte/lib/FastForwardIcon'
 
 	let canvasEl = $state<HTMLCanvasElement>()
 	let containerEl = $state<HTMLDivElement>()
@@ -24,10 +39,6 @@
 	// Canvas resolution (internal rendering size)
 	const CANVAS_W = 1920
 	const CANVAS_H = 1080
-
-	// Cached offscreen canvases for blur operations (avoid per-frame allocation)
-	let blurPaddedCanvas: OffscreenCanvas | null = null
-	let blurTempCanvas: OffscreenCanvas | null = null
 
 	// Frame cache for video layers — stores the last decoded frame per video path
 	// so that scrubbing always shows the most recent frame instead of black.
@@ -49,68 +60,113 @@
 	/** Frame budget in ms derived from the detected refresh rate. */
 	let perfFrameBudget = 1000 / 60
 
+	// Full-screen mode state
+	let isFullscreen = $state(false)
+	let controlsVisible = $state(true)
+	let mouseTimeout: ReturnType<typeof setTimeout> | null = null
+
+	let seekProgress = $derived(
+		editorState.duration > 0 ? (editorState.currentTime / editorState.duration) * 100 : 0,
+	)
+	let seekBarEl = $state<HTMLDivElement>()
+	let seekDragging = $state(false)
+
+	function formatTime(seconds: number): string {
+		if (!isFinite(seconds) || seconds < 0) seconds = 0
+		const mins = Math.floor(seconds / 60)
+		const secs = seconds % 60
+		return `${mins}:${secs.toFixed(3).padStart(6, '0')}`
+	}
+
+	function handleMouseMove() {
+		if (!isFullscreen) return
+		controlsVisible = true
+		if (mouseTimeout) clearTimeout(mouseTimeout)
+		mouseTimeout = setTimeout(() => {
+			if (!seekDragging) {
+				controlsVisible = false
+			}
+		}, 2500)
+	}
+
+	function toggleFullscreen() {
+		if (!document.fullscreenElement) {
+			containerEl?.requestFullscreen()
+		} else {
+			document.exitFullscreen()
+		}
+	}
+
+	function handleSeekBarClick(e: MouseEvent) {
+		if (!seekBarEl || editorState.duration <= 0) return
+		const rect = seekBarEl.getBoundingClientRect()
+		const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+		seekTo(ratio * editorState.duration)
+	}
+
+	function handleSeekBarMouseDown(e: MouseEvent) {
+		if (editorState.duration <= 0) return
+		e.preventDefault()
+		seekDragging = true
+		handleSeekBarClick(e)
+		document.addEventListener('mousemove', handleSeekBarDrag)
+		document.addEventListener('mouseup', handleSeekBarMouseUp)
+	}
+
+	function handleSeekBarDrag(e: MouseEvent) {
+		if (!seekBarEl || !seekDragging) return
+		const rect = seekBarEl.getBoundingClientRect()
+		const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+		seekTo(ratio * editorState.duration)
+	}
+
+	function handleSeekBarMouseUp() {
+		seekDragging = false
+		document.removeEventListener('mousemove', handleSeekBarDrag)
+		document.removeEventListener('mouseup', handleSeekBarMouseUp)
+		// Trigger hide timeout since mouse might stop moving after up
+		handleMouseMove()
+	}
+
 	// ---------------------------------------------------------------------------
-	// Canvas Preview Drawing Algorithm
+	// Canvas Preview Drawing
 	// ---------------------------------------------------------------------------
 	//
-	// Terminology:
-	//   M  = max lines (overlay.lines) — max lines on screen at once.
-	//   B  = batch size (overlay.batch) — lines are shown/hidden B at a time.
-	//   Sn = line slot N (1-based, 1 <= n <= M). Each slot has a fixed Y
-	//        position on screen; drawing to S1 always appears in the same place.
-	//   Ln = line n's start time (from timing data).
-	//   Dn = line n's explicit duration (from timing data, may be undefined).
-	//   En = if Dn is set, Ln + Dn; else L(n+1) if a next line exists; else
-	//        the media duration.
-	//   P  = predraw time in seconds (overlay.predraw).
-	//   Q  = postdraw time in seconds (overlay.postdraw).
-	//   F  = fade duration in seconds (style.fadeDuration). Lines fade in over
-	//        F seconds when first drawn to a slot, and fade out over F seconds
-	//        when cleared. 0 = instant.
-	//   D  = dark text color (style.darkTextColor) — inactive/upcoming text.
-	//   C  = text color (style.textColor) — active/completed text.
-	//   T  = current playback time.
-	//   Z  = index (1-based) of the first visible line in the current window.
-	//   Y  = next slot (1-based) to draw a line into. Wraps mod M.
+	// The preview executes the same compiled Program as the export pipeline:
+	// the project is compiled (see $lib/kary/export/compiler — it documents the
+	// slot/batch algorithm) into an instruction stream and rendered each frame
+	// by the shared ProgramRenderer ($lib/kary/render/renderer). This makes the
+	// preview an exact WYSIWYG of the export output, and a live validator of
+	// the compiler.
 	//
-	// Coloring rules (applied per line per frame):
-	//   - T < Ln:  entire line drawn in D (not yet started).
-	//   - Ln <= T < En:  let X = (T - Ln) / (En - Ln). Draw left X% of the
-	//     text in C, remaining in D. Smooth pixel-level partial fill.
-	//   - T >= En:  entire line drawn in C (completed).
+	// The Program recompiles automatically (memoized $derived) whenever any
+	// project data it reads changes — compile() is pure, synchronous, and does
+	// no canvas measurement, so recompiling even per-frame during a timing drag
+	// stays well within the frame budget.
 	//
-	// Fade rules (applied per slot per frame):
-	//   - When a line is first drawn to a slot, it fades in over F seconds
-	//     (opacity 0→1). The fade-in starts at the time the line was drawn.
-	//   - When a slot is cleared, the line fades out over F seconds (opacity
-	//     1→0). The fade-out starts at the time the slot was cleared.
-	//   - Fades apply to the entire line (including outline).
-	//
-	// Algorithm:
-	//   1. On the first render, draw M lines at once (ignore batch size) in
-	//      color D into slots S1..SM. Set Z = 1, Y = 1.
-	//   2. When ALL lines [Z..Z+B-1] satisfy T >= En + Q, blank slots
-	//      SY..S(Y+B-1). Z += B. This step is checked independently every
-	//      frame (not gated on step 3).
-	//   3. When T >= L(Z+B) - P (first line of the next batch meets predraw),
-	//      draw lines [Z+B..Z+2B-1] in color D into SY..S(Y+B-1). Y += B
-	//      (mod M). If the previous batch has NOT yet cleared (step 2 condition
-	//      not met), force-clear it immediately (ignoring Q).
-	//   4. Breaks ([break] command): the lyrics are split into segments at
-	//      break boundaries. Each segment is processed independently. After a
-	//      break, Y resets to 1 and all slots are cleared (lines before and
-	//      after a break must never appear simultaneously).
-	//   5. Batch breaks ([batchbreak] command, or section headers): within a
-	//      segment, batch breaks pad the current batch with blank lines to fill
-	//      the remainder. This resets the batch alignment so the next group of
-	//      lines starts at a clean batch boundary. Batch breaks do NOT clear
-	//      the screen or reset Y.
-	//   6. B is clamped at end-of-document or batch-break if fewer than B
-	//      lines remain in the current group.
-	//   7. Repeat 2-3 until no more lyrics or media ends.
-	//
-	// When no timings exist, a static preview of the first M lines is shown.
+	// When no timings exist, a static preview of the first M lines is shown via
+	// the renderer's setStaticSlots override (deliberately NOT part of the
+	// Program — exports must not show frozen lyrics).
 	// ---------------------------------------------------------------------------
+
+	/** fps is carried in SETUP for export frame iteration; the preview renders per rAF tick. */
+	const PREVIEW_FPS = 60
+
+	const program = $derived.by(() =>
+		editorState.project ? compile(editorState.project, editorState.duration, PREVIEW_FPS) : null,
+	)
+
+	const staticSlots = $derived.by(() => {
+		const project = editorState.project
+		if (!project || project.timing.length > 0) return null
+		const lines = lyricsSegments().flatMap((s) => s.groups.flatMap((g) => g.lines))
+		if (lines.length === 0) return null
+		const M = Math.max(1, project.overlay.lines || 1)
+		return buildStaticSlotStates(lines, project.style, M, CANVAS_H)
+	})
+
+	let renderer: ProgramRenderer | null = null
+	let lastProgram: ReturnType<typeof compile> | null = null
 
 	onMount(() => {
 		if (canvasEl) {
@@ -169,211 +225,29 @@
 		}
 		frameId = requestAnimationFrame(renderLoop)
 
-		return () => cancelAnimationFrame(frameId)
+		const handleFullscreenChange = () => {
+			isFullscreen = !!document.fullscreenElement
+			if (isFullscreen) {
+				handleMouseMove() // Show controls initially
+			} else {
+				if (mouseTimeout) clearTimeout(mouseTimeout)
+				controlsVisible = true
+			}
+		}
+		document.addEventListener('fullscreenchange', handleFullscreenChange)
+
+		return () => {
+			cancelAnimationFrame(frameId)
+			document.removeEventListener('fullscreenchange', handleFullscreenChange)
+			if (mouseTimeout) clearTimeout(mouseTimeout)
+			document.removeEventListener('mousemove', handleSeekBarDrag)
+			document.removeEventListener('mouseup', handleSeekBarMouseUp)
+		}
 	})
 
 	// ---------------------------------------------------------------------------
 	// Layout issue detection — runs reactively when project data changes
 	// ---------------------------------------------------------------------------
-
-	/** Offscreen canvas used for text measurement outside the render loop. */
-	let measureCanvas: OffscreenCanvas | null = null
-	let measureCtx: OffscreenCanvasRenderingContext2D | null = null
-
-	function getMeasureCtx(): OffscreenCanvasRenderingContext2D | null {
-		if (!measureCtx) {
-			measureCanvas = new OffscreenCanvas(1, 1)
-			measureCtx = measureCanvas.getContext('2d')
-		}
-		return measureCtx
-	}
-
-	/**
-	 * Detect layout issues based on the current project state.
-	 * This checks for lines overflowing bounds and timing problems.
-	 */
-	function detectLayoutIssues(): LayoutIssue[] {
-		const project = editorState.project
-		if (!project) return []
-
-		const style = project.style
-		const overlay = project.overlay
-		const lyrics = project.lyrics
-		if (!lyrics.trim()) return []
-
-		const issues: LayoutIssue[] = []
-
-		const mc = getMeasureCtx()
-		if (mc) {
-			mc.font = `${style.fontWeight} ${style.textSize}px "${style.fontFamily}", sans-serif`
-			mc.letterSpacing = `${style.letterSpacing}px`
-		}
-
-		const M = Math.max(1, overlay.lines || 1)
-		const lineHeight = style.textSize + style.lineSpacing
-		const totalHeight = M * lineHeight - style.lineSpacing
-		const availableHeight = CANVAS_H - 2 * style.padding
-		const availableWidth = CANVAS_W - 2 * style.padding
-
-		// Check 1: Max lines don't fit vertically
-		if (totalHeight > availableHeight) {
-			issues.push({
-				id: 'lines-overflow',
-				severity: 'error',
-				message: `Can't fit all ${M} lines on the screen.`,
-				suggestion:
-					'Decrease max lines, font size, or line spacing to fit within the canvas bounds.',
-			})
-		}
-
-		// Use the shared parsed doc from state (avoids re-parsing here)
-		const doc = parsedLyrics()
-		if (!doc) return issues
-
-		// Build display lines for text measurement and timing checks
-		const lyricLines: { text: string; index: number }[] = []
-		let lyricIndex = 0
-		for (const node of doc.nodes) {
-			if (node.type === 'lyric') {
-				lyricIndex++
-				lyricLines.push({ text: node.text, index: lyricIndex })
-			}
-		}
-
-		// Check 2: Individual lines too long
-		if (mc) {
-			for (const line of lyricLines) {
-				const metrics = mc.measureText(line.text)
-				if (metrics.width > CANVAS_W) {
-					// Overflows the entire canvas — error
-					issues.push({
-						id: `line-too-long:${line.index}`,
-						severity: 'error',
-						message: `Line ${line.index} overflows the canvas.`,
-						suggestion: 'Shorten the text or decrease the font size to fix.',
-						lineIndex: line.index,
-					})
-				} else if (metrics.width > availableWidth) {
-					// Overflows the padding box but not the canvas — warning
-					issues.push({
-						id: `line-too-long:${line.index}`,
-						severity: 'warning',
-						message: `Line ${line.index} is too long to fit within the padding area.`,
-						suggestion: 'Shorten the text or decrease the font size to fix.',
-						lineIndex: line.index,
-					})
-				}
-			}
-		}
-
-		// Check 3: Timing around breaks doesn't allow for fade in/out
-		if (style.fadeDuration > 0 && project.timing.length > 0) {
-			// Use the shared segments from state (avoids re-running prepareLines here)
-			const segments = lyricsSegments()
-			const F = style.fadeDuration
-			const P = overlay.predraw
-			const Q = overlay.postdraw
-			const B = Math.max(1, overlay.batch || 1)
-
-			for (let si = 0; si < segments.length - 1; si++) {
-				const seg = segments[si]
-				const nextSeg = segments[si + 1]
-
-				// Find last timed line in current segment
-				const segLines = seg.groups.flatMap((g) => g.lines)
-				const nextSegLines = nextSeg.groups.flatMap((g) => g.lines)
-
-				let lastEnd = -1
-				let lastLineIdx = -1
-				for (const l of segLines) {
-					if (l.end !== -1 && l.end > lastEnd) {
-						lastEnd = l.end
-						lastLineIdx = l.index
-					}
-				}
-
-				let firstStart = Infinity
-				for (const l of nextSegLines) {
-					if (l.start !== -1 && l.start < firstStart) {
-						firstStart = l.start
-					}
-				}
-
-				if (lastEnd !== -1 && firstStart !== Infinity) {
-					const fadeOutEnds = lastEnd + Q + F
-					const fadeInStarts = firstStart - P
-					if (fadeOutEnds > fadeInStarts) {
-						issues.push({
-							id: `fade-timing:${lastLineIdx}`,
-							severity: 'warning',
-							message: `Timing around [break] after line ${lastLineIdx} doesn't allow for fade in/out.`,
-							suggestion: `Set an explicit end time for line ${lastLineIdx}, increase the gap between segments, or decrease the fade duration.\n(end = ${fadeOutEnds.toFixed(2)}s, start = ${fadeInStarts.toFixed(2)}s)`,
-							lineIndex: lastLineIdx,
-						})
-					}
-				}
-			}
-
-			// Also check within segments: batch transitions.
-			// Mirror the exact iteration from computeSegmentSlots so the
-			// outgoing/incoming batches match the real slot algorithm.
-			for (const segment of segments) {
-				const padded = buildPaddedLines(segment, M, B)
-				const N = padded.length
-				if (N <= M) continue // fits in one screen, no batch cycling
-
-				// Same pointers as computeSegmentSlots
-				let batchStart = 0
-				let nextDraw = M
-
-				while (nextDraw < N) {
-					const remaining = N - nextDraw
-					const effectiveB = Math.min(B, remaining)
-
-					// Outgoing batch: padded[batchStart .. batchStart + effectiveB)
-					let outMaxEnd = -1
-					let outLastIdx = -1
-					for (let i = batchStart; i < batchStart + effectiveB && i < N; i++) {
-						const l = padded[i]
-						if (l !== null && l.end !== -1 && l.end > outMaxEnd) {
-							outMaxEnd = l.end
-							outLastIdx = l.index
-						}
-					}
-
-					// Incoming batch: padded[nextDraw .. nextDraw + effectiveB)
-					let inMinStart = Infinity
-					for (let i = nextDraw; i < nextDraw + effectiveB && i < N; i++) {
-						const l = padded[i]
-						if (l !== null && l.start !== -1 && l.start < inMinStart) {
-							inMinStart = l.start
-						}
-					}
-
-					if (outMaxEnd !== -1 && inMinStart !== Infinity) {
-						const fadeOutEnds = outMaxEnd + Q + F
-						const fadeInStarts = inMinStart - P
-						if (fadeOutEnds > fadeInStarts && inMinStart - outMaxEnd < F * 2) {
-							issues.push({
-								id: `batch-fade-timing:${outLastIdx}`,
-								severity: 'warning',
-								message: `Timing between batches around line ${outLastIdx} doesn't allow for a clean fade transition.`,
-								suggestion:
-									'Increase the gap between batch boundaries, decrease fade duration, or adjust predraw/postdraw times.' +
-									`\n(end = ${fadeOutEnds.toFixed(2)}s, start = ${fadeInStarts.toFixed(2)}s)`,
-								lineIndex: outLastIdx,
-							})
-						}
-					}
-
-					batchStart += effectiveB
-					nextDraw += effectiveB
-				}
-			}
-		}
-
-		return issues
-	}
 
 	// Reactively update layout issues when project data changes
 	$effect(() => {
@@ -399,307 +273,180 @@
 		void project.overlay.batch
 		void project.overlay.predraw
 		void project.overlay.postdraw
+		void project.timing.length
+		for (const o of project.interludes) {
+			void o.start
+			void o.end
+		}
+		void editorState.duration
 
 		untrack(() => {
-			layoutIssues.list = detectLayoutIssues()
+			layoutIssues.list = detectLayoutIssues(
+				project,
+				parsedLyrics(),
+				lyricsSegments(),
+				editorState.duration,
+			)
 		})
 	})
 
 	function drawFrame(): void {
 		if (!ctx || !canvasEl) return
 		const project = editorState.project
-		if (!project) {
+		const prog = program
+		if (!project || !prog) {
+			renderer = null
+			lastProgram = null
 			ctx.fillStyle = '#000'
 			ctx.fillRect(0, 0, CANVAS_W, CANVAS_H)
 			return
 		}
 
-		// --- Background layer ---
-		drawBackground(ctx, project)
+		if (!renderer) {
+			renderer = new ProgramRenderer(prog, ctx)
+			lastProgram = prog
+		} else if (prog !== lastProgram) {
+			renderer.setProgram(prog)
+			lastProgram = prog
+		}
 
-		// --- Text layer ---
-		drawLyrics(ctx, project)
+		updateMedia(project)
+		renderer.setStaticSlots(staticSlots)
+		renderer.setDebug(appSettings.debugView)
+		renderer.renderFrame(editorState.currentTime)
 
-		// --- Text elements layer ---
-		drawTextElements(ctx, project)
-
-		// --- Debug overlay (always drawn when enabled, even without lyrics) ---
+		// --- Debug overlay (computed live, independent of the Program) ---
 		if (appSettings.debugView) {
 			const currentTime = editorState.currentTime
+			const dbg = computeDebugState(project, currentTime)
 			drawDebugOverlay(
 				ctx,
 				project.style,
-				lastDebugSlots,
-				lastDebugTotalSlots,
-				lastDebugSegIdx,
-				lastDebugBatchIdx,
-				lastDebugBatchSize,
+				dbg.slots,
+				dbg.totalSlots,
+				dbg.segmentIndex,
+				dbg.batchIndex,
+				dbg.batchSize,
 				currentTime,
 			)
 		}
 	}
 
-	// Debug overlay state — updated by drawLyrics, consumed by drawFrame
-	let lastDebugSlots: (SlotSnapshot | null)[] = []
-	let lastDebugTotalSlots = 0
-	let lastDebugSegIdx = -1
-	let lastDebugBatchIdx = -1
-	let lastDebugBatchSize = 0
-
-	function drawBackground(
-		c: CanvasRenderingContext2D,
-		project: NonNullable<typeof editorState.project>,
-	): void {
-		// Clear canvas before compositing layers
-		c.clearRect(0, 0, CANVAS_W, CANVAS_H)
-
-		// Composite layers bottom-to-top
+	/**
+	 * Feed the renderer the current media sources: live video frames (copied
+	 * from the project's HTMLVideoElements into per-path canvases so scrubbing
+	 * shows the last good frame) and decoded images.
+	 */
+	function updateMedia(project: NonNullable<typeof editorState.project>): void {
+		if (!renderer) return
 		for (const layer of project.layers) {
 			if ('enabled' in layer && !layer.enabled) continue
 
-			c.save()
-			c.globalAlpha = layer.opacity
+			if (layer.kind === 'video') {
+				const video = editorState.videoElements.get(layer.path)
+				if (!video) continue
 
-			switch (layer.kind) {
-				case 'color': {
-					if (layer.backdropBlur > 0) {
-						applyBackdropBlur(c, layer.backdropBlur, (mc, w, h) => {
-							mc.fillStyle = layer.color
-							mc.fillRect(0, 0, w, h)
-						})
-					}
-					c.fillStyle = layer.color
-					c.fillRect(0, 0, CANVAS_W, CANVAS_H)
-					break
+				// Visible only within [startTime, startTime + content duration).
+				// Outside that window the layer is hidden (no frame fed) so it stays
+				// invisible before the video starts and after its content ends.
+				const dur = Number.isFinite(video.duration) ? video.duration : Infinity
+				const t = editorState.currentTime
+				const visible = t >= layer.startTime && t < layer.startTime + dur
+				if (!visible) {
+					renderer.removeMedia(layer.path)
+					continue
 				}
-				case 'gradient': {
-					const drawGrad = (
-						gc: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-						w: number,
-						h: number,
-					) => {
-						const rad = ((layer.direction - 90) * Math.PI) / 180
-						const cx = w / 2
-						const cy = h / 2
-						const len = Math.sqrt(w * w + h * h) / 2
-						const x0 = cx - Math.cos(rad) * len
-						const y0 = cy - Math.sin(rad) * len
-						const x1 = cx + Math.cos(rad) * len
-						const y1 = cy + Math.sin(rad) * len
-						const grad = gc.createLinearGradient(x0, y0, x1, y1)
-						try {
-							grad.addColorStop(layer.stop1, layer.color1)
-							grad.addColorStop(layer.stop2, layer.color2)
-						} catch {}
-						gc.fillStyle = grad
-						gc.fillRect(0, 0, w, h)
-					}
-					if (layer.backdropBlur > 0) {
-						applyBackdropBlur(c, layer.backdropBlur, drawGrad)
-					}
-					drawGrad(c, CANVAS_W, CANVAS_H)
-					break
-				}
-				case 'video': {
-					const video = editorState.videoElements.get(layer.path)
-					if (!video) break
 
-					// Update frame cache when the video has a decoded frame
-					if (video.readyState >= 2) {
-						let cache = videoFrameCache.get(layer.path)
-						if (!cache || cache.width !== video.videoWidth || cache.height !== video.videoHeight) {
-							cache = new OffscreenCanvas(video.videoWidth, video.videoHeight)
-							videoFrameCache.set(layer.path, cache)
-						}
-						cache.getContext('2d')!.drawImage(video, 0, 0)
+				// Update frame cache when the video has a decoded frame
+				if (video.readyState >= 2) {
+					let cache = videoFrameCache.get(layer.path)
+					if (!cache || cache.width !== video.videoWidth || cache.height !== video.videoHeight) {
+						cache = new OffscreenCanvas(video.videoWidth, video.videoHeight)
+						videoFrameCache.set(layer.path, cache)
 					}
+					cache.getContext('2d')!.drawImage(video, 0, 0)
+				}
 
-					// Always draw from cache (last good frame)
-					const cached = videoFrameCache.get(layer.path)
-					if (cached) {
-						const vw = cached.width
-						const vh = cached.height
-						const scale = Math.max(CANVAS_W / vw, CANVAS_H / vh)
-						const dw = vw * scale
-						const dh = vh * scale
-						const dx = (CANVAS_W - dw) / 2
-						const dy = (CANVAS_H - dh) / 2
-						c.drawImage(cached, dx, dy, dw, dh)
-					}
-					break
-				}
-				case 'image': {
-					const img = editorState.imageElements.get(layer.path)
-					if (img && img.complete) {
-						c.save()
-						// Position at center + offset
-						c.translate(CANVAS_W / 2 + layer.x, CANVAS_H / 2 + layer.y)
-						if (layer.rotation) {
-							c.rotate((layer.rotation * Math.PI) / 180)
-						}
-						// Scale: 1.0 = fill width
-						const drawW = CANVAS_W * layer.scale
-						const drawH = (img.naturalHeight / img.naturalWidth) * drawW
-						c.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH)
-						c.restore()
-					}
-					break
-				}
+				// Feed from cache (last good frame within the window)
+				const cached = videoFrameCache.get(layer.path)
+				if (cached) renderer.setMedia(layer.path, cached)
+			} else if (layer.kind === 'image') {
+				const img = editorState.imageElements.get(layer.path)
+				if (img && img.complete) renderer.setMedia(layer.path, img)
 			}
-
-			c.restore()
-		}
-
-		// If no layers produced any output, fill with black
-		if (project.layers.length === 0) {
-			c.fillStyle = '#000000'
-			c.fillRect(0, 0, CANVAS_W, CANVAS_H)
 		}
 	}
 
-	/**
-	 * Apply a blur effect to the current canvas content, masked by a shape.
-	 *
-	 * The drawMask callback draws the mask shape (gradient, solid color, etc.)
-	 * onto the offscreen context. Only pixels where the mask has alpha > 0 will
-	 * show the blurred content (via `destination-in` compositing).
-	 *
-	 * Edge-clamping padding prevents the blur from fading to transparent at
-	 * canvas boundaries.
-	 */
-	function applyBackdropBlur(
-		c: CanvasRenderingContext2D,
-		blurRadius: number,
-		drawMask: (
-			ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-			w: number,
-			h: number,
-		) => void,
-	): void {
-		const halfW = CANVAS_W >> 1
-		const halfH = CANVAS_H >> 1
-		const halfBlur = blurRadius / 2
-		const pad = Math.ceil(halfBlur)
-		const pw = halfW + pad * 2
-		const ph = halfH + pad * 2
+	// ---------------------------------------------------------------------------
+	// Debug overlay slot inspection
+	// ---------------------------------------------------------------------------
+	// The overlay needs DisplayLine details (line index, sublines) that the
+	// Program's SlotStates don't carry, so it recomputes slot occupancy live
+	// via the shared slot algorithm. Only runs when the debug view is enabled.
+	// ---------------------------------------------------------------------------
 
-		// Ensure cached canvases exist and are large enough
-		if (!blurTempCanvas || blurTempCanvas.width < halfW || blurTempCanvas.height < halfH) {
-			blurTempCanvas = new OffscreenCanvas(halfW, halfH)
-		}
-		if (!blurPaddedCanvas || blurPaddedCanvas.width < pw || blurPaddedCanvas.height < ph) {
-			blurPaddedCanvas = new OffscreenCanvas(pw, ph)
-		}
-
-		const tc = blurTempCanvas.getContext('2d')!
-		const oc = blurPaddedCanvas.getContext('2d')!
-
-		// 1. Draw source at half-res
-		tc.clearRect(0, 0, halfW, halfH)
-		tc.drawImage(c.canvas, 0, 0, halfW, halfH)
-
-		// 2. Build padded canvas with edge-clamped borders
-		oc.clearRect(0, 0, pw, ph)
-		// Center content
-		oc.drawImage(blurTempCanvas, 0, 0, halfW, halfH, pad, pad, halfW, halfH)
-		// Clamp edges: stretch 1px border strips into the padding region
-		oc.drawImage(blurTempCanvas, 0, 0, halfW, 1, pad, 0, halfW, pad) // top
-		oc.drawImage(blurTempCanvas, 0, halfH - 1, halfW, 1, pad, pad + halfH, halfW, pad) // bottom
-		oc.drawImage(blurTempCanvas, 0, 0, 1, halfH, 0, pad, pad, halfH) // left
-		oc.drawImage(blurTempCanvas, halfW - 1, 0, 1, halfH, pad + halfW, pad, pad, halfH) // right
-		// Corners
-		oc.drawImage(blurTempCanvas, 0, 0, 1, 1, 0, 0, pad, pad)
-		oc.drawImage(blurTempCanvas, halfW - 1, 0, 1, 1, pad + halfW, 0, pad, pad)
-		oc.drawImage(blurTempCanvas, 0, halfH - 1, 1, 1, 0, pad + halfH, pad, pad)
-		oc.drawImage(blurTempCanvas, halfW - 1, halfH - 1, 1, 1, pad + halfW, pad + halfH, pad, pad)
-
-		// 3. Apply Gaussian blur
-		oc.filter = `blur(${halfBlur}px)`
-		oc.drawImage(blurPaddedCanvas, 0, 0)
-		oc.filter = 'none'
-
-		// 4. Mask: keep blurred content only where the mask shape has alpha
-		oc.globalCompositeOperation = 'destination-in'
-		oc.save()
-		oc.translate(pad, pad)
-		oc.scale(0.5, 0.5) // mask draws at full CANVAS_W/H coords, scale to half-res
-		drawMask(oc, CANVAS_W, CANVAS_H)
-		oc.restore()
-		oc.globalCompositeOperation = 'source-over'
-
-		// 5. Composite masked blurred content back onto the main canvas
-		c.drawImage(blurPaddedCanvas, pad, pad, halfW, halfH, 0, 0, CANVAS_W, CANVAS_H)
+	interface DebugState {
+		slots: (SlotSnapshot | null)[]
+		totalSlots: number
+		segmentIndex: number
+		batchIndex: number
+		batchSize: number
 	}
 
-	// ---------------------------------------------------------------------------
-	// Slot-based drawing
-	// ---------------------------------------------------------------------------
-
-	function drawLyrics(
-		c: CanvasRenderingContext2D,
+	function computeDebugState(
 		project: NonNullable<typeof editorState.project>,
-	): void {
-		const style = project.style
-		const overlay = project.overlay
-		const lyrics = project.lyrics
-		if (!lyrics.trim()) return
-
-		// Use shared parsed/segmented state — avoids re-parsing every frame
+		currentTime: number,
+	): DebugState {
 		const segments = lyricsSegments()
-		if (segments.length === 0) return
+		const overlay = project.overlay
+		const style = project.style
+		const M = Math.max(1, overlay.lines || 1)
+		const B = Math.max(1, overlay.batch || 1)
 
-		const timings = project.timing
-		const currentTime = editorState.currentTime
-
-		// Collect all display lines (flat) for the static-preview fallback
-		const allDisplayLines = segments.flatMap((s) => s.groups.flatMap((g) => g.lines))
-		if (allDisplayLines.length === 0) return
-
-		const M = Math.max(1, overlay.lines || 1) // max slots
-		const B = Math.max(1, overlay.batch || 1) // batch size
-		const P = overlay.predraw
-		const Q = overlay.postdraw
-		const F = style.fadeDuration
-
-		// --- Static preview when no timings exist ---
-		if (timings.length === 0) {
-			const lineCount = Math.min(allDisplayLines.length, M)
-			const staticSlots: SlotSnapshot[] = allDisplayLines.slice(0, lineCount).map((line) => ({
-				line,
+		// Static preview: mirror the renderer's static slots, annotated with lines.
+		if (project.timing.length === 0) {
+			const lines = segments.flatMap((s) => s.groups.flatMap((g) => g.lines))
+			const slots = (staticSlots ?? []).map((s, i) => ({
+				line: lines[i],
 				drawTime: -Infinity,
 				clearTime: Infinity,
+				y: s.y,
+				height: s.height,
 			}))
-			renderSlotLines(c, style, staticSlots, lineCount, currentTime, F)
-			lastDebugSlots = staticSlots
-			lastDebugTotalSlots = lineCount
-			lastDebugSegIdx = -1
-			lastDebugBatchIdx = -1
-			lastDebugBatchSize = 0
-			return
+			return {
+				slots,
+				totalSlots: slots.length,
+				segmentIndex: -1,
+				batchIndex: -1,
+				batchSize: 0,
+			}
 		}
 
-		// --- Determine which lines to show using the slot algorithm ---
-		const result = computeSlots(segments, M, B, P, Q, F, currentTime)
+		const result = computeSlots(
+			segments,
+			M,
+			B,
+			overlay.predraw,
+			overlay.postdraw,
+			style.fadeDuration,
+			currentTime,
+			style,
+		)
 		if (!result) {
-			lastDebugSlots = []
-			lastDebugTotalSlots = 0
-			lastDebugSegIdx = -1
-			lastDebugBatchIdx = -1
-			lastDebugBatchSize = B
-			return
+			return { slots: [], totalSlots: 0, segmentIndex: -1, batchIndex: -1, batchSize: B }
 		}
-
-		renderSlotLines(c, style, result.slots, result.totalSlots, currentTime, F)
-		lastDebugSlots = result.slots
-		lastDebugTotalSlots = result.totalSlots
-		lastDebugSegIdx = result.segmentIndex
-		lastDebugBatchIdx = result.batchIndex
-		lastDebugBatchSize = B
+		return {
+			slots: result.slots,
+			totalSlots: result.totalSlots,
+			segmentIndex: result.segmentIndex,
+			batchIndex: result.batchIndex,
+			batchSize: B,
+		}
 	}
 
 	/**
 	 * Compute which lines occupy which slots at time T, using the batched
-	 * slot algorithm described above.
+	 * slot algorithm (see $lib/kary/lyrics/slots).
 	 *
 	 * Returns an object with the slot array and effective slot count for layout,
 	 * or null if nothing is visible.
@@ -717,6 +464,7 @@
 		Q: number,
 		F: number,
 		T: number,
+		style: NonNullable<typeof editorState.project>['style'],
 	): {
 		slots: (SlotSnapshot | null)[]
 		totalSlots: number
@@ -739,6 +487,13 @@
 			// so the renderer can align them according to verticalPosition.
 			const effectiveSlots = Math.min(lines.length, M)
 			const events = computeSegmentEvents(segment, effectiveSlots, B, P, Q, F)
+			assignSlotPositions(events, {
+				getLineHeight: (l) => computeLineHeight(l, style),
+				lineSpacing: style.lineSpacing,
+				canvasHeight: CANVAS_H,
+				padding: style.padding,
+				verticalPosition: style.verticalPosition,
+			})
 			const slots = querySegmentSlots(events, effectiveSlots, T, F)
 
 			// Only one segment can be visible at a time (breaks clear screen)
@@ -762,241 +517,6 @@
 		}
 
 		return null
-	}
-	// ---------------------------------------------------------------------------
-	// Rendering helpers
-	// ---------------------------------------------------------------------------
-
-	/**
-	 * Render the lines currently assigned to slots onto the canvas.
-	 * Handles text setup, positioning, outlines, partial-fill coloring, and fade.
-	 */
-	function renderSlotLines(
-		c: CanvasRenderingContext2D,
-		style: NonNullable<typeof editorState.project>['style'],
-		slotContents: (SlotSnapshot | null)[],
-		totalSlots: number,
-		currentTime: number,
-		fadeDuration: number,
-	): void {
-		const fontSize = style.textSize
-		c.font = `${style.fontWeight} ${fontSize}px "${style.fontFamily}", sans-serif`
-		c.textBaseline = 'top'
-		c.letterSpacing = `${style.letterSpacing}px`
-
-		// Alignment
-		if (style.textAlign === 'left') {
-			c.textAlign = 'left'
-		} else if (style.textAlign === 'right') {
-			c.textAlign = 'right'
-		} else {
-			c.textAlign = 'center'
-		}
-
-		const padding = style.padding
-		let xPos: number
-		if (style.textAlign === 'left') {
-			xPos = padding
-		} else if (style.textAlign === 'right') {
-			xPos = CANVAS_W - padding
-		} else {
-			xPos = CANVAS_W / 2
-		}
-
-		// Layout: fixed slot positions based on totalSlots
-		const lineHeight = fontSize + style.lineSpacing
-		const totalHeight = totalSlots * lineHeight - style.lineSpacing
-
-		let startY: number
-		if (style.verticalPosition === 'top') {
-			startY = padding
-		} else if (style.verticalPosition === 'middle') {
-			startY = (CANVAS_H - totalHeight) / 2
-		} else {
-			startY = CANVAS_H - totalHeight - padding
-		}
-
-		for (let i = 0; i < slotContents.length; i++) {
-			const info = slotContents[i]
-			if (!info) continue
-
-			const line = info.line
-			const y = startY + i * lineHeight
-			const text = line.text
-
-			// --- Fade opacity ---
-			let opacity = 1
-			if (fadeDuration > 0) {
-				if (currentTime >= info.clearTime) {
-					// Fading out
-					const elapsed = Math.max(0, currentTime - info.clearTime)
-					opacity = 1 - Math.min(1, elapsed / fadeDuration)
-				} else {
-					// Fading in
-					const elapsed = Math.max(0, currentTime - info.drawTime)
-					opacity = Math.min(1, elapsed / fadeDuration)
-				}
-				if (opacity <= 0) continue
-			}
-
-			c.save()
-			c.globalAlpha = opacity
-
-			// Outline (drawn once in outline color, behind the fill)
-			if (style.outlineWidth > 0 && style.outlineColor !== 'none') {
-				c.strokeStyle = style.outlineColor
-				c.lineWidth = style.outlineWidth * 2
-				c.lineJoin = 'round'
-				c.strokeText(text, xPos, y)
-			}
-
-			// --- Coloring ---
-			if (line.start === -1) {
-				// Untimed line or static preview — use textColor
-				c.fillStyle = style.textColor
-				c.fillText(text, xPos, y)
-			} else if (currentTime < line.start) {
-				// Before start: full dark
-				c.fillStyle = style.darkTextColor
-				c.fillText(text, xPos, y)
-			} else if (currentTime >= line.end) {
-				// After end: full bright
-				c.fillStyle = style.textColor
-				c.fillText(text, xPos, y)
-			} else {
-				// Active: smooth partial fill left-to-right
-				drawPartialFill(c, text, xPos, y, style, currentTime, line)
-			}
-
-			c.restore()
-		}
-
-		c.letterSpacing = '0px'
-	}
-
-	/**
-	 * Draw a line with smooth pixel-level partial fill: left portion in
-	 * textColor (C), right portion in darkTextColor (D).
-	 * Uses canvas clipping for pixel-accurate split.
-	 *
-	 * When word-level timings exist for this line, the split tracks each
-	 * word individually: completed words are bright, the active word has
-	 * a pixel-level partial fill, and upcoming words stay dark.
-	 */
-	function drawPartialFill(
-		c: CanvasRenderingContext2D,
-		text: string,
-		xPos: number,
-		y: number,
-		style: NonNullable<typeof editorState.project>['style'],
-		currentTime: number,
-		line: DisplayLine,
-	): void {
-		const metrics = c.measureText(text)
-		const textWidth = metrics.width
-		const clipHeight = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent + 10
-
-		// Determine the left edge of the text based on alignment
-		let textLeft: number
-		if (style.textAlign === 'left') {
-			textLeft = xPos
-		} else if (style.textAlign === 'right') {
-			textLeft = xPos - textWidth
-		} else {
-			textLeft = xPos - textWidth / 2
-		}
-
-		// --- Compute splitX ---
-		let splitX: number
-
-		const lineTiming = editorState.project?.timing.find((t) => t.lineIndex === line.index)
-		const wordTimings = lineTiming?.wordTimings
-
-		// Find word character spans in the text
-		let wordSpans: { charStart: number; charEnd: number }[] | undefined
-		if (wordTimings && wordTimings.length > 0) {
-			wordSpans = []
-			const wordRegex = /\S+/g
-			let m
-			while ((m = wordRegex.exec(text)) !== null) {
-				wordSpans.push({ charStart: m.index, charEnd: m.index + m[0].length })
-			}
-		}
-
-		if (wordTimings && wordTimings.length > 0 && wordSpans && wordSpans.length > 0) {
-			// Word-level partial fill
-			const numWords = Math.min(wordTimings.length, wordSpans.length)
-
-			// Resolve absolute start/end for each timed word
-			const wordAbs: { start: number; end: number }[] = []
-			for (let i = 0; i < numWords; i++) {
-				const absStart = line.start + wordTimings[i].offset
-				let absEnd: number
-				if (wordTimings[i].duration != null) {
-					absEnd = absStart + wordTimings[i].duration!
-				} else if (i + 1 < numWords) {
-					absEnd = line.start + wordTimings[i + 1].offset
-				} else {
-					absEnd = line.end
-				}
-				wordAbs.push({ start: absStart, end: absEnd })
-			}
-
-			// Walk through words to find the split point
-			splitX = textLeft // default: all dark
-			for (let i = 0; i < numWords; i++) {
-				if (currentTime < wordAbs[i].start) {
-					// Before this word starts
-					if (i > 0) {
-						// In gap after previous word — bright up to this word's start
-						splitX = textLeft + c.measureText(text.substring(0, wordSpans[i].charStart)).width
-					}
-					break
-				} else if (currentTime < wordAbs[i].end) {
-					// Inside this word — pixel-level partial fill within the word
-					const wordProgress =
-						(currentTime - wordAbs[i].start) / (wordAbs[i].end - wordAbs[i].start)
-					const prefixWidth =
-						wordSpans[i].charStart > 0
-							? c.measureText(text.substring(0, wordSpans[i].charStart)).width
-							: 0
-					const wordPixelWidth = c.measureText(
-						text.substring(wordSpans[i].charStart, wordSpans[i].charEnd),
-					).width
-					splitX = textLeft + prefixWidth + wordPixelWidth * wordProgress
-					break
-				} else if (i === numWords - 1) {
-					// After the last timed word — all bright
-					splitX = textLeft + textWidth
-				}
-			}
-		} else {
-			// Line-level linear progress (no word timings)
-			const progress = (currentTime - line.start) / (line.end - line.start)
-			splitX = textLeft + textWidth * progress
-		}
-
-		// --- Draw bright/dark portions using clipping ---
-		c.save()
-
-		// Draw bright portion (left of splitX)
-		c.beginPath()
-		c.rect(textLeft, y, splitX - textLeft, clipHeight)
-		c.clip()
-		c.fillStyle = style.textColor
-		c.fillText(text, xPos, y)
-
-		c.restore()
-		c.save()
-
-		// Draw dark portion (right of splitX)
-		c.beginPath()
-		c.rect(splitX, y, CANVAS_W - splitX, clipHeight)
-		c.clip()
-		c.fillStyle = style.darkTextColor
-		c.fillText(text, xPos, y)
-
-		c.restore()
 	}
 
 	// ---------------------------------------------------------------------------
@@ -1023,57 +543,6 @@
 		'rgba(20, 184, 166, 0.6)',
 	]
 
-	// -----------------------------------------------------------------------
-	// Text elements rendering
-	// -----------------------------------------------------------------------
-
-	function drawTextElements(
-		c: CanvasRenderingContext2D,
-		project: NonNullable<typeof editorState.project>,
-	): void {
-		const currentTime = editorState.currentTime
-		for (const el of project.textElements) {
-			const elEnd = el.start + el.duration
-			// Skip elements not visible at current time
-			if (currentTime < el.start || currentTime > elEnd) continue
-
-			// Compute fade opacity
-			let fadeOpacity = 1
-			if (el.fadeIn > 0 && currentTime < el.start + el.fadeIn) {
-				fadeOpacity = Math.max(0, (currentTime - el.start) / el.fadeIn)
-			}
-			if (el.fadeOut > 0 && currentTime > elEnd - el.fadeOut) {
-				fadeOpacity = Math.min(fadeOpacity, Math.max(0, (elEnd - currentTime) / el.fadeOut))
-			}
-
-			const totalOpacity = el.opacity * fadeOpacity
-			if (totalOpacity <= 0) continue
-
-			// Convert normalized position to canvas coordinates
-			const x = el.x * CANVAS_W
-			const y = el.y * CANVAS_H
-
-			c.save()
-			c.globalAlpha = totalOpacity
-			c.font = `${el.fontWeight} ${el.fontSize}px "${el.fontFamily}", sans-serif`
-			c.textAlign = 'center'
-			c.textBaseline = 'middle'
-
-			// Outline
-			if (el.outlineWidth > 0) {
-				c.strokeStyle = el.outlineColor
-				c.lineWidth = el.outlineWidth * 2
-				c.lineJoin = 'round'
-				c.strokeText(el.text, x, y)
-			}
-
-			// Fill
-			c.fillStyle = el.color
-			c.fillText(el.text, x, y)
-			c.restore()
-		}
-	}
-
 	function drawDebugOverlay(
 		c: CanvasRenderingContext2D,
 		style: NonNullable<typeof editorState.project>['style'],
@@ -1084,40 +553,33 @@
 		batchSize: number,
 		currentTime: number,
 	): void {
-		const fontSize = style.textSize
-		const lineHeight = fontSize + style.lineSpacing
-		const totalHeight = totalSlots * lineHeight - style.lineSpacing
 		const padding = style.padding
 		const slotPadding = Math.min(16, style.lineSpacing / 2)
 
-		let startY: number
-		if (style.verticalPosition === 'top') {
-			startY = padding
-		} else if (style.verticalPosition === 'middle') {
-			startY = (CANVAS_H - totalHeight) / 2
-		} else {
-			startY = CANVAS_H - totalHeight - padding
-		}
-
 		c.save()
 
-		// Draw slot boundaries and labels
+		// Draw slot boundaries and labels. y + height come from the snapshot
+		// (precomputed by assignSlotPositions). Empty slots have no
+		// geometry, so we only outline occupied slots — matches what the
+		// renderer actually paints.
 		for (let i = 0; i < totalSlots; i++) {
-			const y = startY + i * lineHeight
+			const info = slotContents[i]
+			if (!info) continue
+
+			const y = info.y
+			const h = info.height
 			const colorIdx = i % DEBUG_SLOT_COLORS.length
 
 			// Slot background
 			c.fillStyle = DEBUG_SLOT_COLORS[colorIdx]
-			c.fillRect(0, y - slotPadding, CANVAS_W, fontSize + slotPadding * 2)
+			c.fillRect(0, y - slotPadding, CANVAS_W, h + slotPadding * 2)
 
 			// Slot border
 			c.strokeStyle = DEBUG_SLOT_BORDER_COLORS[colorIdx]
 			c.lineWidth = 1
 			c.setLineDash([4, 4])
-			c.strokeRect(0, y - slotPadding, CANVAS_W, fontSize + slotPadding * 2)
+			c.strokeRect(0, y - slotPadding, CANVAS_W, h + slotPadding * 2)
 			c.setLineDash([])
-
-			const info = slotContents[i]
 
 			// Slot label on the left
 			c.font = DEBUG_FONT
@@ -1126,16 +588,26 @@
 			c.fillStyle = DEBUG_SLOT_BORDER_COLORS[colorIdx]
 			c.fillText(`S${i + 1}`, 8, y + 2)
 			c.font = DEBUG_SMALL_FONT
-			c.fillText(`Draw  ${info?.drawTime?.toFixed(3) ?? '-'}`, 8, y + 22 + 8)
-			c.fillText(`Clear ${info?.clearTime?.toFixed(3) ?? '-'}`, 8, y + 22 + 16 + 12)
+			c.fillText(`Draw  ${info.drawTime?.toFixed(3) ?? '-'}`, 8, y + 22 + 8)
+			c.fillText(`Clear ${info.clearTime?.toFixed(3) ?? '-'}`, 8, y + 22 + 16 + 12)
+			c.fillText(`h=${h.toFixed(0)} y=${y.toFixed(0)}`, 8, y + 22 + 16 + 12 + 18)
 
 			// Line info on the right
-			if (info) {
-				c.font = DEBUG_FONT
-				c.textAlign = 'right'
-				const label = `L${info.line.index}`
-				c.fillStyle = 'rgba(255, 255, 255, 0.7)'
-				c.fillText(label, CANVAS_W - 8, y + 2)
+			c.font = DEBUG_FONT
+			c.textAlign = 'right'
+			const label = `L${info.line.index}`
+			c.fillStyle = 'rgba(255, 255, 255, 0.7)'
+			c.fillText(label, CANVAS_W - 8, y + 2)
+
+			// Subline annotation hints on the right under the line index.
+			if (info.line.sublines.length > 0) {
+				c.font = DEBUG_SMALL_FONT
+				let yOff = y + 22 + 8
+				for (const sub of info.line.sublines) {
+					const tag = sub.kind === 'ruby' ? 'ruby' : `tr${sub.langTag ? ' ' + sub.langTag : ''}`
+					c.fillText(`[${tag}]`, CANVAS_W - 8, yOff)
+					yOff += 18
+				}
 			}
 		}
 
@@ -1301,23 +773,171 @@
 </script>
 
 <div
-	class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-zinc-950 p-4"
+	class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-zinc-950 {!isFullscreen &&
+		'p-4'}"
 	bind:this={containerEl}
+	onmousemove={handleMouseMove}
+	role="application"
 >
 	<canvas
 		bind:this={canvasEl}
-		class="aspect-video max-h-full max-w-full rounded border border-zinc-700"
+		class="aspect-video max-h-full max-w-full rounded border border-zinc-700 {isFullscreen
+			? 'rounded-none border-none'
+			: ''}"
 		style="image-rendering: auto;"
 	></canvas>
-	<button
-		class="absolute top-2 right-2 cursor-pointer rounded px-2 py-1 text-xs font-medium transition-colors {appSettings.debugView
-			? 'bg-blue-600 text-white'
-			: 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'}"
-		onclick={() => {
-			appSettings.debugView = !appSettings.debugView
-			saveAppSettings()
-		}}
-	>
-		Debug
-	</button>
+
+	{#if !isFullscreen}
+		<div class="absolute top-2 right-2 flex items-center gap-2">
+			<button
+				class="cursor-pointer rounded px-2 py-1 text-xs font-medium transition-colors {appSettings.debugView
+					? 'bg-blue-600 text-white'
+					: 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'}"
+				onclick={() => {
+					appSettings.debugView = !appSettings.debugView
+					saveAppSettings()
+				}}
+			>
+				Debug
+			</button>
+			<button
+				class="cursor-pointer rounded bg-zinc-800 p-1 text-zinc-400 transition-colors hover:text-zinc-200"
+				onclick={toggleFullscreen}
+				title="Enter Fullscreen"
+			>
+				<CornersOutIcon class="size-4" />
+			</button>
+		</div>
+	{/if}
+
+	<!-- Fullscreen Control Bar -->
+	{#if isFullscreen}
+		<div
+			class="absolute bottom-8 left-1/2 flex -translate-x-1/2 items-center gap-4 rounded-2xl bg-zinc-900/60 px-6 py-3 shadow-2xl backdrop-blur-md transition-opacity duration-300 {controlsVisible
+				? 'opacity-100'
+				: 'opacity-0'}"
+			onmouseenter={() => {
+				if (mouseTimeout) clearTimeout(mouseTimeout)
+				controlsVisible = true
+			}}
+			onmouseleave={handleMouseMove}
+			role="toolbar"
+			tabindex="0"
+			onmousedown={(e) => e.stopPropagation()}
+		>
+			<!-- Rewind -->
+			<button
+				class="cursor-pointer rounded-full p-2 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-50"
+				onclick={(e) => {
+					e.stopPropagation()
+					skipBackward(5)
+				}}
+				title="Rewind 5s"
+			>
+				<RewindIcon class="size-6" weight="fill" />
+			</button>
+
+			<!-- Play / Pause -->
+			<button
+				class="flex h-12 w-12 cursor-pointer items-center justify-center rounded-full bg-zinc-100 text-zinc-900 shadow-md transition-all hover:scale-105 hover:bg-white"
+				onclick={(e) => {
+					e.stopPropagation()
+					togglePlayback()
+				}}
+			>
+				{#if editorState.playing}
+					<PauseIcon class="size-6" weight="fill" />
+				{:else}
+					<PlayIcon class="size-6" weight="fill" />
+				{/if}
+			</button>
+
+			<!-- Fast forward -->
+			<button
+				class="cursor-pointer rounded-full p-2 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-50"
+				onclick={(e) => {
+					e.stopPropagation()
+					skipForward(5)
+				}}
+				title="Forward 5s"
+			>
+				<FastForwardIcon class="size-6" weight="fill" />
+			</button>
+
+			<!-- Seek bar -->
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div
+				class="group relative mx-2 flex h-2 w-64 cursor-pointer items-center rounded-full bg-zinc-700"
+				bind:this={seekBarEl}
+				onmousedown={(e) => {
+					e.stopPropagation()
+					handleSeekBarMouseDown(e)
+				}}
+			>
+				<div
+					class="pointer-events-none h-full rounded-l-full bg-zinc-300 transition-none"
+					style="width: {seekProgress}%"
+				></div>
+				<div
+					class="pointer-events-none absolute top-1/2 h-4 w-4 -translate-1/2 scale-0 rounded-full bg-white shadow transition-transform group-hover:scale-100"
+					style="left: {seekProgress}%"
+				></div>
+			</div>
+
+			<!-- Time display -->
+			<span class="w-14 text-center font-mono text-sm font-medium text-zinc-300">
+				{formatTime(editorState.currentTime).split('.')[0]}
+			</span>
+
+			<div class="mx-2 h-6 w-px bg-zinc-700"></div>
+
+			<!-- Playback rate -->
+			<div class="flex items-center gap-1">
+				{#each [0.5, 1, 1.5, 2] as rate (rate)}
+					<button
+						class="cursor-pointer rounded-lg px-2 py-1 font-mono text-xs font-semibold transition-colors
+							{editorState.playbackRate === rate
+							? 'bg-zinc-700 text-zinc-50'
+							: 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300'}"
+						onclick={(e) => {
+							e.stopPropagation()
+							setPlaybackRate(rate)
+						}}
+						title="{rate}x playback speed"
+					>
+						{rate}x
+					</button>
+				{/each}
+			</div>
+
+			<div class="mx-2 h-6 w-px bg-zinc-700"></div>
+
+			<!-- Debug -->
+			<button
+				class="cursor-pointer rounded-full p-2 transition-colors {appSettings.debugView
+					? 'bg-blue-400/10 text-blue-400'
+					: 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'}"
+				onclick={(e) => {
+					e.stopPropagation()
+					appSettings.debugView = !appSettings.debugView
+					saveAppSettings()
+				}}
+				title="Toggle Debug Overlay"
+			>
+				<span class="font-mono text-xs font-bold">DBG</span>
+			</button>
+
+			<!-- Exit Fullscreen -->
+			<button
+				class="cursor-pointer rounded-full p-2 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+				onclick={(e) => {
+					e.stopPropagation()
+					toggleFullscreen()
+				}}
+				title="Exit Fullscreen"
+			>
+				<CornersInIcon class="size-6" />
+			</button>
+		</div>
+	{/if}
 </div>

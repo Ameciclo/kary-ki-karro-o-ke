@@ -1,7 +1,7 @@
 {
 	"name": "kary",
 	"private": true,
-	"version": "0.0.1",
+	"version": "0.2.0",
 	"type": "module",
 	"license": "GPL-3.0-or-later",
 	"scripts": {
@@ -17,7 +17,7 @@
 		"test": "vitest run",
 		"test:ui": "vitest --ui",
 		"test:e2e": "playwright test",
-		"deploy": "bun build:native && bun run build && wrangler pages deploy build"
+		"deploy": "bun build:native && bun run build && wrangler pages deploy build --branch=production"
 	},
 	"devDependencies": {
 		"@eslint/compat": "^2.0.3",
@@ -68,6 +68,7 @@
 	},
 	"dependencies": {
 		"@bgotink/kdl": "^0.4.0",
+		"@floating-ui/dom": "^1.7.6",
 		"fflate": "^0.8.2",
 		"monaco-editor": "^0.55.1"
 	}

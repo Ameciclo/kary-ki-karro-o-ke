@@ -15,7 +15,8 @@
 //     native renderer could consume the same program.
 // ---------------------------------------------------------------------------
 
-import type { Style } from '../kary'
+import type { BackdropBlurMode, Style } from '../kary'
+import type { GapKind } from '../lyrics/ast'
 
 // ---------------------------------------------------------------------------
 // Background layer definitions (used in BG_LAYER instructions)
@@ -26,6 +27,7 @@ export interface BgColorDef {
 	color: string
 	opacity: number
 	backdropBlur: number
+	backdropBlurMode: BackdropBlurMode
 }
 
 export interface BgGradientDef {
@@ -37,6 +39,7 @@ export interface BgGradientDef {
 	stop2: number
 	opacity: number
 	backdropBlur: number
+	backdropBlurMode: BackdropBlurMode
 }
 
 export interface BgVideoDef {
@@ -124,6 +127,17 @@ export interface FontInstruction {
 	mediaRef: string | null
 }
 
+/** A single subline attached to a primary lyric line. */
+export interface SublineSpec {
+	kind: 'ruby' | 'tr'
+	/** Optional BCP 47 short code from `[tr en]`. */
+	langTag?: string
+	/** Escape-resolved body text. */
+	text: string
+	/** Whitespace-split tokens (meaningful for ruby; `_` = empty slot). */
+	tokens: string[]
+}
+
 /** Place text in a slot at a given time. */
 export interface DrawInstruction {
 	op: 'DRAW'
@@ -139,6 +153,16 @@ export interface DrawInstruction {
 	darkTextColor: string
 	/** Partial-fill timing. Null if untimed (static text). */
 	fill: FillSpec | null
+	/** Whether `[whitespace discard]` was active at this line. */
+	wsDiscard: boolean
+	/** Per-boundary gap kind for discard mode (length `tokens - 1`). */
+	gaps: GapKind[]
+	/** Attached sublines (ruby/translation). At most one ruby + one tr. */
+	sublines: SublineSpec[]
+	/** Precomputed y-position (px) for this slot occupancy. */
+	y: number
+	/** Precomputed reserved height (px) for this slot occupancy. */
+	height: number
 }
 
 /** Mark a slot for fade-out starting at the given time. */
@@ -190,6 +214,8 @@ export interface TextElementDrawInstruction {
 	fontFamily: string
 	/** Font weight. */
 	fontWeight: number
+	/** Font style. */
+	fontStyle: 'normal' | 'italic' | 'oblique'
 	/** Font size in pixels. */
 	fontSize: number
 	/** Text color (CSS). */
@@ -218,6 +244,50 @@ export interface TextElementUndrawInstruction {
 }
 
 // ---------------------------------------------------------------------------
+// Interlude widget instructions
+// ---------------------------------------------------------------------------
+
+/** Indicator style for an interlude widget. */
+export type WidgetKind = 'dots' | 'progress'
+
+/** Fill mode for the `dots` widget. */
+export type WidgetFill = 'fade' | 'wipe'
+
+/**
+ * Draw an interlude widget (centered indicator shown during an instrumental
+ * gap). Like DRAW/TEXT_DRAW, fade and fill progress are NOT baked in — the
+ * renderer computes them per-frame: opacity fades in/out from the window edges
+ * over `style.fadeDuration`, and fill progress is `(t - time)/(endTime - time)`.
+ * Position follows the lyric anchor (`style.textAlign` + `verticalPosition`).
+ */
+export interface WidgetDrawInstruction {
+	op: 'WIDGET_DRAW'
+	/** Absolute time in seconds when the widget appears (fade-in starts). */
+	time: number
+	/** Absolute time in seconds when the widget ends (fade-out completes). */
+	endTime: number
+	/** Stable id (e.g. `interlude-0`). */
+	id: string
+	/** Indicator style. */
+	kind: WidgetKind
+	/** Number of dots (for `kind === 'dots'`). */
+	count: number
+	/** Fill mode (for `kind === 'dots'`). */
+	fill?: WidgetFill
+	/** Bar width as a fraction of usable width (for `kind === 'progress'`). */
+	size?: number
+}
+
+/** Remove an interlude widget at the given time (window ends). */
+export interface WidgetUndrawInstruction {
+	op: 'WIDGET_UNDRAW'
+	/** Absolute time in seconds when the widget ends. */
+	time: number
+	/** Stable id matching the WIDGET_DRAW. */
+	id: string
+}
+
+// ---------------------------------------------------------------------------
 // Union type + Program
 // ---------------------------------------------------------------------------
 
@@ -233,6 +303,8 @@ export type TimedInstr =
 	| EndInstruction
 	| TextElementDrawInstruction
 	| TextElementUndrawInstruction
+	| WidgetDrawInstruction
+	| WidgetUndrawInstruction
 
 /** Any instruction. */
 export type Instruction = SetupInstr | TimedInstr
@@ -260,6 +332,16 @@ export interface SlotState {
 	clearTime: number
 	/** Partial-fill spec, or null if untimed/static. */
 	fill: FillSpec | null
+	/** Whether `[whitespace discard]` was active at this line. */
+	wsDiscard: boolean
+	/** Per-boundary gap kind for discard mode (length `tokens - 1`). */
+	gaps: GapKind[]
+	/** Attached sublines (ruby/translation). */
+	sublines: SublineSpec[]
+	/** Precomputed y-position (px). */
+	y: number
+	/** Precomputed reserved height (px). */
+	height: number
 }
 
 /** Runtime state of an active text element in the renderer. */
@@ -270,6 +352,7 @@ export interface TextElementState {
 	y: number
 	fontFamily: string
 	fontWeight: number
+	fontStyle: 'normal' | 'italic' | 'oblique'
 	fontSize: number
 	color: string
 	outlineWidth: number
@@ -281,4 +364,19 @@ export interface TextElementState {
 	duration: number
 	/** Time when the element ends. -1 if still active. */
 	clearTime: number
+}
+
+/** Runtime state of an active interlude widget in the renderer. */
+export interface WidgetState {
+	id: string
+	kind: WidgetKind
+	count: number
+	/** Fill mode (for `kind === 'dots'`). */
+	fill?: WidgetFill
+	/** Bar width as a fraction of usable width (for `kind === 'progress'`). */
+	size?: number
+	/** Window start (fade-in start / fill progress 0). */
+	drawTime: number
+	/** Window end (fade-out complete / fill progress 1). */
+	endTime: number
 }

@@ -191,8 +191,8 @@ describe('parseLyrics', () => {
 
 	it('reports error on unterminated string', () => {
 		const doc = parseLyrics('[singer "Alice]')
-		expect(doc.errors).toHaveLength(1)
-		expect(doc.errors[0].message).toContain('Unterminated string')
+		expect(doc.errors).toHaveLength(2)
+		expect(doc.errors[1].message).toContain('Unterminated string')
 	})
 
 	it('tracks line positions correctly', () => {

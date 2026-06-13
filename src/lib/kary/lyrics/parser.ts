@@ -35,6 +35,7 @@ import type {
 	CommandArg,
 	CommandNode,
 	CommentNode,
+	GapKind,
 	IdentArg,
 	InlineCommentSegment,
 	LyricLineNode,
@@ -47,6 +48,8 @@ import type {
 	Range,
 	SectionNode,
 	StringArg,
+	SublineKind,
+	SublineNode,
 	TextSegment,
 } from './ast'
 import { isColor } from './color'
@@ -67,6 +70,8 @@ export function parseLyrics(source: string): LyricsDocument {
 	let pos = 0
 	let lineStartPos: Position = { line: 1, column: 0, offset: 0 }
 
+	const chain: ChainState = { primary: null, indent: -1, rubyCount: 0, trCount: 0 }
+
 	while (true) {
 		// Collect tokens belonging to the current line.
 		const lineTokens: Token[] = []
@@ -82,7 +87,24 @@ export function parseLyrics(source: string): LyricsDocument {
 				? lineTokens[lineTokens.length - 1].range.end
 				: lineStartPos
 
-		processLine(lineTokens, lineStartPos, lineEndPos, nodes, errors)
+		const prevNodeCount = nodes.length
+		processLine(lineTokens, lineStartPos, lineEndPos, nodes, errors, chain)
+
+		// Update chain state based on what was emitted (if anything).
+		if (nodes.length === prevNodeCount + 1 && nodes[prevNodeCount].type === 'lyric') {
+			// New primary lyric line — start a fresh chain.
+			chain.primary = nodes[prevNodeCount] as LyricLineNode
+			chain.indent = -1
+			chain.rubyCount = 0
+			chain.trCount = 0
+		} else if (nodes.length > prevNodeCount) {
+			// Anything else (section/command/comment/blank/multi-emit) breaks chain.
+			chain.primary = null
+			chain.indent = -1
+			chain.rubyCount = 0
+			chain.trCount = 0
+		}
+		// If nodes.length === prevNodeCount: subline was attached. Chain preserved.
 
 		if (!newlineTok) break
 		// Advance past the newline; next line starts at the newline's end.
@@ -91,6 +113,19 @@ export function parseLyrics(source: string): LyricsDocument {
 	}
 
 	return { nodes, errors }
+}
+
+// ---------------------------------------------------------------------------
+// Subline chain tracking
+// ---------------------------------------------------------------------------
+
+interface ChainState {
+	/** Last emitted primary lyric line, or null if chain broken. */
+	primary: LyricLineNode | null
+	/** Indent width of first subline in chain, or -1 if no subline yet. */
+	indent: number
+	rubyCount: number
+	trCount: number
 }
 
 // ---------------------------------------------------------------------------
@@ -121,6 +156,7 @@ function processLine(
 	lineEnd: Position,
 	nodes: LyricsNode[],
 	errors: ParseError[],
+	chain: ChainState,
 ): void {
 	const lineRange: Range = { start: lineStart, end: lineEnd }
 
@@ -157,13 +193,47 @@ function processLine(
 		i++
 	}
 
+	// -- Subline detection ---------------------------------------------------
+	//
+	// A subline candidate is a line that begins with ≥2 whitespace characters
+	// AND has at least some content after the indent. 1 leading space + content
+	// emits a warning (likely typo) but is otherwise treated as a primary line.
+
+	const leadingWs = computeLeadingWhitespace(items)
+
+	if (leadingWs.count >= 2 && hasContentAfterIndent(items, leadingWs.count)) {
+		if (chain.primary === null) {
+			errors.push({
+				message:
+					'Subline has no preceding primary lyric line. Sublines must immediately follow a lyric line.',
+				range: lineRange,
+				severity: 'error',
+			})
+			// Fall through and process as a primary lyric so the text still renders.
+		} else {
+			parseSubline(items, leadingWs, lineRange, chain, errors)
+			return
+		}
+	} else if (
+		leadingWs.count === 1 &&
+		hasContentAfterIndent(items, leadingWs.count) &&
+		chain.primary !== null
+	) {
+		errors.push({
+			message:
+				'Single leading space looks like a subline indent but is too narrow. Use 2 or more spaces. Treated as a primary lyric line.',
+			range: leadingWs.range,
+			severity: 'warning',
+		})
+	}
+
 	// -- Classify the line -----------------------------------------------------
 
 	// Does the line have any non-whitespace plain text?
 	const hasLyricText = items.some((it) => it.kind === 'text' && it.segment.text.trim().length > 0)
 
 	if (hasLyricText) {
-		emitLyricLine(items, lineRange, nodes)
+		emitLyricLine(items, lineRange, nodes, errors)
 		return
 	}
 
@@ -249,7 +319,12 @@ function processLine(
 	}
 }
 
-function emitLyricLine(items: RawLineItem[], lineRange: Range, nodes: LyricsNode[]): void {
+function emitLyricLine(
+	items: RawLineItem[],
+	lineRange: Range,
+	nodes: LyricsNode[],
+	errors: ParseError[],
+): void {
 	const segments: LyricSegment[] = []
 	let plainText = ''
 	for (const it of items) {
@@ -267,12 +342,364 @@ function emitLyricLine(items: RawLineItem[], lineRange: Range, nodes: LyricsNode
 		}
 	}
 
+	const { text, gaps, malformed } = tokenizePrimary(plainText)
+	if (malformed) {
+		errors.push({
+			message:
+				'Whitespace marker (`^`/`|`) must sit between two tokens. Stray markers are ignored; escape a literal one as `\\^` or `\\|`.',
+			range: lineRange,
+			severity: 'warning',
+		})
+	}
+
 	nodes.push({
 		type: 'lyric',
-		text: plainText.replace(/\s+$/, ''),
+		text,
+		gaps,
 		segments,
+		sublines: [],
 		range: lineRange,
 	} satisfies LyricLineNode)
+}
+
+const GAP_MARKER = /[\^|]/
+
+/**
+ * Tokenize primary lyric text for `[whitespace discard]` per-gap control.
+ *
+ * Splits on whitespace and the bare control markers `^` (force tight) and `|`
+ * (force space), recording a `GapKind` per inter-token boundary. Escaped
+ * markers `\^` / `\|` are treated as literal `^` / `|` and never split.
+ * Returns the cleaned text (markers removed; marker-bearing separators become a
+ * single space, plain whitespace separators preserved) plus the gap array.
+ *
+ * Fast path: text with no `^`/`|` at all is returned unchanged (trailing
+ * whitespace trimmed) with all-`auto` gaps — identical to the prior behavior.
+ */
+export function tokenizePrimary(raw: string): {
+	text: string
+	gaps: GapKind[]
+	malformed: boolean
+} {
+	const trimmed = raw.replace(/\s+$/, '')
+
+	if (!trimmed.includes('^') && !trimmed.includes('|')) {
+		const n = trimmed.split(/\s+/).filter((s) => s.length > 0).length
+		return { text: trimmed, gaps: new Array(Math.max(0, n - 1)).fill('auto'), malformed: false }
+	}
+
+	// Protect escaped markers so they read as literal token characters.
+	const PROT_C = ''
+	const PROT_P = ''
+	const s = trimmed.replace(/\\\^/g, PROT_C).replace(/\\\|/g, PROT_P)
+	const restore = (t: string) => t.replaceAll(PROT_C, '^').replaceAll(PROT_P, '|')
+
+	const isSep = (ch: string) => /\s/.test(ch) || ch === '^' || ch === '|'
+	const tokens: string[] = []
+	const seps: string[] = []
+	let malformed = false
+
+	let idx = 0
+	const len = s.length
+	let leading = ''
+	while (idx < len && isSep(s[idx])) leading += s[idx++]
+	if (GAP_MARKER.test(leading)) malformed = true
+
+	while (idx < len) {
+		let tok = ''
+		while (idx < len && !isSep(s[idx])) tok += s[idx++]
+		tokens.push(tok)
+		let sep = ''
+		while (idx < len && isSep(s[idx])) sep += s[idx++]
+		if (idx < len) seps.push(sep)
+		else if (GAP_MARKER.test(sep)) malformed = true // trailing marker
+	}
+
+	const gaps: GapKind[] = seps.map((sep) =>
+		sep.includes('^') ? 'tight' : sep.includes('|') ? 'space' : 'auto',
+	)
+
+	let text = leading.replace(GAP_MARKER, '')
+	tokens.forEach((tok, i) => {
+		text += restore(tok)
+		if (i < seps.length) text += GAP_MARKER.test(seps[i]) ? ' ' : seps[i]
+	})
+
+	return { text, gaps, malformed }
+}
+
+// ---------------------------------------------------------------------------
+// Subline parsing
+// ---------------------------------------------------------------------------
+
+interface LeadingWs {
+	count: number
+	range: Range
+}
+
+/**
+ * Count leading whitespace characters (spaces and tabs) on the line.
+ * Returns 0 if the first item is not a text segment.
+ */
+function computeLeadingWhitespace(items: RawLineItem[]): LeadingWs {
+	if (items.length === 0 || items[0].kind !== 'text') {
+		// No leading text — indent counted as 0 even if a bracket starts the line.
+		const r =
+			items.length > 0 && items[0].kind !== 'text'
+				? items[0].kind === 'bracket'
+					? items[0].node.range
+					: items[0].segment.range
+				: { start: { line: 1, column: 0, offset: 0 }, end: { line: 1, column: 0, offset: 0 } }
+		return { count: 0, range: { start: r.start, end: r.start } }
+	}
+	const seg = items[0].segment
+	let count = 0
+	while (count < seg.text.length) {
+		const c = seg.text[count]
+		if (c === ' ' || c === '\t') count++
+		else break
+	}
+	const start = seg.range.start
+	const end: Position = {
+		line: start.line,
+		column: start.column + count,
+		offset: start.offset + count,
+	}
+	return { count, range: { start, end } }
+}
+
+/**
+ * Check if there is any non-whitespace content after the leading indent.
+ * A whitespace-only line is not a subline candidate (it's blank).
+ */
+function hasContentAfterIndent(items: RawLineItem[], indent: number): boolean {
+	if (items.length === 0) return false
+	if (items[0].kind === 'text') {
+		const rest = items[0].segment.text.slice(indent)
+		if (rest.trim().length > 0) return true
+		if (items.length > 1) return true
+		return false
+	}
+	return true
+}
+
+/**
+ * Parse a subline candidate. Attaches a SublineNode to chain.primary or
+ * emits errors. Expects chain.primary !== null and leadingWs.count >= 2.
+ */
+function parseSubline(
+	items: RawLineItem[],
+	leadingWs: LeadingWs,
+	lineRange: Range,
+	chain: ChainState,
+	errors: ParseError[],
+): void {
+	const parent = chain.primary as LyricLineNode
+
+	// Sibling indent check.
+	if (chain.indent !== -1 && chain.indent !== leadingWs.count) {
+		errors.push({
+			message: `Sibling subline indent must match (chain uses ${chain.indent}, this line uses ${leadingWs.count}).`,
+			range: leadingWs.range,
+			severity: 'error',
+		})
+	}
+
+	// Strip leading whitespace from the first text item.
+	const stripped: RawLineItem[] = []
+	if (items.length > 0 && items[0].kind === 'text') {
+		const seg = items[0].segment
+		const restText = seg.text.slice(leadingWs.count)
+		if (restText.length > 0) {
+			const newStart: Position = {
+				line: seg.range.start.line,
+				column: seg.range.start.column + leadingWs.count,
+				offset: seg.range.start.offset + leadingWs.count,
+			}
+			stripped.push({
+				kind: 'text',
+				segment: { type: 'text', text: restText, range: { start: newStart, end: seg.range.end } },
+			})
+		}
+		for (let k = 1; k < items.length; k++) stripped.push(items[k])
+	} else {
+		for (const it of items) stripped.push(it)
+	}
+
+	// Detect optional kind marker at the head: [ruby] or [tr] / [tr <lang>].
+	let kind: SublineKind = 'ruby'
+	let langTag: string | undefined
+	let bodyStart = 0
+	let kindMarkerSeen = false
+
+	// Skip a leading whitespace-only text item (between indent and first bracket).
+	if (
+		stripped.length > 0 &&
+		stripped[0].kind === 'text' &&
+		stripped[0].segment.text.trim() === ''
+	) {
+		bodyStart = 1
+	}
+
+	if (bodyStart < stripped.length && stripped[bodyStart].kind === 'bracket') {
+		const b = stripped[bodyStart] as InlineBracket
+		const cmdName = b.node.name
+		if (cmdName === 'ruby') {
+			kindMarkerSeen = true
+			if (b.node.args.length > 0) {
+				errors.push({
+					message: '`[ruby]` takes no arguments.',
+					range: b.node.args[0].range,
+					severity: 'error',
+				})
+			}
+			kind = 'ruby'
+			bodyStart++
+		} else if (cmdName === 'tr') {
+			kindMarkerSeen = true
+			kind = 'tr'
+			if (b.node.args.length > 1) {
+				errors.push({
+					message: '`[tr]` accepts at most one language tag argument.',
+					range: b.node.args[1].range,
+					severity: 'error',
+				})
+			}
+			const arg = b.node.args[0]
+			if (arg) {
+				if (arg.kind === 'ident' || arg.kind === 'string') {
+					langTag = arg.value.toLowerCase()
+				} else {
+					errors.push({
+						message: '`[tr]` language tag must be an identifier (e.g. `en`).',
+						range: arg.range,
+						severity: 'error',
+					})
+				}
+			}
+			bodyStart++
+		}
+	}
+
+	// Skip a single whitespace-only text item between the marker and the body.
+	if (
+		kindMarkerSeen &&
+		bodyStart < stripped.length &&
+		stripped[bodyStart].kind === 'text' &&
+		(stripped[bodyStart] as InlineText).segment.text.length > 0 &&
+		(stripped[bodyStart] as InlineText).segment.text.replace(/^\s+/, '').length <
+			(stripped[bodyStart] as InlineText).segment.text.length
+	) {
+		// Strip leading whitespace from the body's first text segment in-place.
+		const t = (stripped[bodyStart] as InlineText).segment
+		const trimmed = t.text.replace(/^\s+/, '')
+		if (trimmed.length === 0) {
+			bodyStart++
+		} else {
+			const dropped = t.text.length - trimmed.length
+			const newStart: Position = {
+				line: t.range.start.line,
+				column: t.range.start.column + dropped,
+				offset: t.range.start.offset + dropped,
+			}
+			;(stripped[bodyStart] as InlineText).segment = {
+				type: 'text',
+				text: trimmed,
+				range: { start: newStart, end: t.range.end },
+			}
+		}
+	}
+
+	// Body: concat text, ignore inline comments (kept as comments only,
+	// not part of body text), reject inline brackets.
+	let bodyText = ''
+	const bodyStartPos: Position | null =
+		bodyStart < stripped.length
+			? stripped[bodyStart].kind === 'text'
+				? (stripped[bodyStart] as InlineText).segment.range.start
+				: stripped[bodyStart].kind === 'bracket'
+					? (stripped[bodyStart] as InlineBracket).node.range.start
+					: (stripped[bodyStart] as InlineComment).segment.range.start
+			: null
+	let bodyEndPos: Position | null = bodyStartPos
+
+	for (let k = bodyStart; k < stripped.length; k++) {
+		const it = stripped[k]
+		if (it.kind === 'text') {
+			bodyText += it.segment.text
+			bodyEndPos = it.segment.range.end
+		} else if (it.kind === 'comment') {
+			// Trailing or inline comments are allowed per design; not part of body text.
+			bodyEndPos = it.segment.range.end
+		} else if (it.kind === 'bracket') {
+			errors.push({
+				message: 'Inline commands are not allowed inside a subline body.',
+				range: it.node.range,
+				severity: 'error',
+			})
+			bodyEndPos = it.node.range.end
+		}
+	}
+
+	const bodyTextTrimmed = bodyText.replace(/\s+$/, '')
+
+	// Validate and build tokens for ruby; tr has no tokenization.
+	const tokens = kind === 'ruby' ? bodyTextTrimmed.split(/\s+/).filter((s) => s.length > 0) : []
+
+	if (kind === 'ruby') {
+		const primaryTokens = parent.text.split(/\s+/).filter((s) => s.length > 0)
+		if (tokens.length !== primaryTokens.length) {
+			let message = `Ruby has ${tokens.length} tokens but primary line has ${primaryTokens.length}. They must match exactly (use \`_\` to skip slots).`
+
+			if (
+				tokens.length > 1 &&
+				primaryTokens.length === 1 &&
+				/[\p{Ideographic}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(parent.text)
+			) {
+				message = `Ruby has ${tokens.length} tokens but primary line has 1. For CJK lyrics, add spaces between characters in the primary line (e.g. "漢 字").`
+			}
+
+			errors.push({
+				message,
+				range: bodyStartPos && bodyEndPos ? { start: bodyStartPos, end: bodyEndPos } : lineRange,
+				severity: 'error',
+			})
+		}
+	}
+
+	// Chain count enforcement.
+	if (kind === 'ruby') {
+		chain.rubyCount++
+		if (chain.rubyCount > 1) {
+			errors.push({
+				message: 'Only one ruby subline is allowed per primary line.',
+				range: lineRange,
+				severity: 'error',
+			})
+		}
+	} else {
+		chain.trCount++
+		if (chain.trCount > 1) {
+			errors.push({
+				message: 'Only one translation (`[tr]`) subline is allowed per primary line.',
+				range: lineRange,
+				severity: 'error',
+			})
+		}
+	}
+
+	if (chain.indent === -1) chain.indent = leadingWs.count
+
+	const subline: SublineNode = {
+		type: 'subline',
+		kind,
+		langTag,
+		text: bodyTextTrimmed,
+		tokens,
+		indent: leadingWs.count,
+		range: lineRange,
+	}
+	parent.sublines.push(subline)
 }
 
 // ---------------------------------------------------------------------------

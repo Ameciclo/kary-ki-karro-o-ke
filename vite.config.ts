@@ -1,10 +1,24 @@
+import { execSync } from 'node:child_process'
 import { sveltekit } from '@sveltejs/kit/vite'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 import devtoolsJson from 'vite-plugin-devtools-json'
 import { VitePWA } from 'vite-plugin-pwa'
+import pkg from './package.json' with { type: 'json' }
+
+function gitCommit(): string {
+	try {
+		return execSync('git rev-parse --short HEAD').toString().trim()
+	} catch {
+		return 'dev'
+	}
+}
 
 export default defineConfig({
+	define: {
+		__APP_VERSION__: JSON.stringify(pkg.version),
+		__GIT_COMMIT__: JSON.stringify(gitCommit()),
+	},
 	plugins: [
 		sveltekit(),
 		tailwindcss(),
@@ -54,6 +68,15 @@ export default defineConfig({
 		headers: {
 			'Cross-Origin-Opener-Policy': 'same-origin',
 			'Cross-Origin-Embedder-Policy': 'require-corp',
+		},
+		watch: {
+			ignored: [
+				'**/node_modules/**',
+				'**/.git/**',
+				'**/dist/**',
+				'**/build/**',
+				'**/native-renderer/**',
+			],
 		},
 	},
 })

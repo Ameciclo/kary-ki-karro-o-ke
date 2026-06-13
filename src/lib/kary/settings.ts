@@ -21,6 +21,12 @@ export interface AppSettings {
 	debugView: boolean
 	/** Timeline zoom in pixels per second. */
 	timelineZoom: number
+	/** Whether the beat/measure grid is shown on the timeline. */
+	showBeatGrid: boolean
+	/** Whether the metronome click track plays during playback. */
+	metronomeEnabled: boolean
+	/** Metronome click volume (0–1). */
+	metronomeVolume: number
 }
 
 const defaults: AppSettings = {
@@ -31,6 +37,9 @@ const defaults: AppSettings = {
 	problemsPanelMinimized: false,
 	debugView: false,
 	timelineZoom: 50,
+	showBeatGrid: true,
+	metronomeEnabled: false,
+	metronomeVolume: 0.7,
 }
 
 export function loadSettings(): AppSettings {

@@ -7,8 +7,9 @@
 #
 # Required host tools:
 #   • Rust toolchain (rustup)
-#   • musl-gcc                — for x86_64-unknown-linux-musl
-#   • aarch64-linux-gnu-gcc   — for aarch64-unknown-linux-gnu
+#   • gcc                     — for x86_64-unknown-linux-gnu (save dialog)
+#   • musl-gcc                — for x86_64-unknown-linux-musl (static, headless)
+#   • aarch64-linux-gnu-gcc   — for aarch64-unknown-linux-gnu (static, headless)
 #   • x86_64-w64-mingw32-gcc  — for x86_64-pc-windows-gnu
 # ---------------------------------------------------------------------------
 set -euo pipefail
@@ -18,14 +19,19 @@ NATIVE_DIR="$REPO_ROOT/native-renderer"
 OUT_DIR="$REPO_ROOT/static/kary-render"
 
 # target triple → output filename
+# The gnu x86_64 binary is the default download (most desktops have glibc and
+# get the native save dialog). The musl binary is a static, headless-only
+# fallback for minimal/container environments.
 declare -A TARGETS=(
-  ["x86_64-unknown-linux-musl"]="kary-render-linux-x86_64"
-  ["aarch64-unknown-linux-gnu"]="kary-render-linux-aarch64"
+  ["x86_64-unknown-linux-gnu"]="kary-render-linux-x86_64"
+  ["x86_64-unknown-linux-musl"]="kary-render-linux-x86_64-static"
+  ["aarch64-unknown-linux-gnu"]="kary-render-linux-aarch64-static"
   ["x86_64-pc-windows-gnu"]="kary-render-windows-x86_64.exe"
 )
 
 # target triple → required cross-compiler binary
 declare -A REQUIRED_TOOLS=(
+  ["x86_64-unknown-linux-gnu"]="gcc"
   ["x86_64-unknown-linux-musl"]="musl-gcc"
   ["aarch64-unknown-linux-gnu"]="aarch64-linux-gnu-gcc"
   ["x86_64-pc-windows-gnu"]="x86_64-w64-mingw32-gcc"
@@ -33,9 +39,21 @@ declare -A REQUIRED_TOOLS=(
 
 # target triple → binary filename produced by cargo
 declare -A CARGO_BINARY=(
+  ["x86_64-unknown-linux-gnu"]="kary-render"
   ["x86_64-unknown-linux-musl"]="kary-render"
   ["aarch64-unknown-linux-gnu"]="kary-render"
   ["x86_64-pc-windows-gnu"]="kary-render.exe"
+)
+
+# target triple → extra cargo flags
+# The static musl build has no GTK/zenity to link rfd against, so it drops the
+# save-dialog feature and runs headless-only (the `serve` daemon needs --out-dir
+# on that binary). The gnu/windows builds keep the native save dialog.
+declare -A CARGO_FLAGS=(
+  ["x86_64-unknown-linux-gnu"]=""
+  ["x86_64-unknown-linux-musl"]="--no-default-features"
+  ["aarch64-unknown-linux-gnu"]="--no-default-features"
+  ["x86_64-pc-windows-gnu"]=""
 )
 
 echo "🔨  kary — native renderer cross-compilation"
@@ -58,6 +76,7 @@ for TARGET in "${!TARGETS[@]}"; do
   OUT_NAME="${TARGETS[$TARGET]}"
   REQUIRED_TOOL="${REQUIRED_TOOLS[$TARGET]}"
   CARGO_BIN="${CARGO_BINARY[$TARGET]}"
+  EXTRA_FLAGS="${CARGO_FLAGS[$TARGET]}"
 
   if ! command -v "$REQUIRED_TOOL" &>/dev/null; then
     echo "⚠️   Skipping $TARGET — $REQUIRED_TOOL not found in PATH"
@@ -69,7 +88,7 @@ for TARGET in "${!TARGETS[@]}"; do
   echo "▶  $TARGET  →  $OUT_NAME"
   (
     cd "$NATIVE_DIR"
-    cargo build --release --target "$TARGET" 2>&1 | sed 's/^/   /'
+    cargo build --release --target "$TARGET" $EXTRA_FLAGS 2>&1 | sed 's/^/   /'
   )
 
   SRC="$NATIVE_DIR/target/$TARGET/release/$CARGO_BIN"

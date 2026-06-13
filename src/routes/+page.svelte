@@ -1,24 +1,61 @@
 <script lang="ts">
 	import { goto } from '$app/navigation'
+	import { resolve } from '$app/paths'
 	import Button from '$lib/components/Button.svelte'
 	import {
 		deleteProject,
+		exportProjectAsKary,
 		importKaryFile,
 		listProjectSummaries,
 		setLastOpenedProject,
 		type ProjectSummary,
 	} from '$lib/kary/storage'
-	import FolderOpenIcon from 'phosphor-svelte/lib/FolderOpenIcon'
+	import { formatRelativeTime } from '$lib/relativeTime'
+	import CaretDownIcon from 'phosphor-svelte/lib/CaretDownIcon'
+	import CaretUpIcon from 'phosphor-svelte/lib/CaretUpIcon'
+	import DownloadSimpleIcon from 'phosphor-svelte/lib/DownloadSimpleIcon'
+	import ExportIcon from 'phosphor-svelte/lib/ExportIcon'
+	import MusicNotesIcon from 'phosphor-svelte/lib/MusicNotesIcon'
 	import PlusIcon from 'phosphor-svelte/lib/PlusIcon'
 	import TrashIcon from 'phosphor-svelte/lib/TrashIcon'
 	import UploadIcon from 'phosphor-svelte/lib/UploadIcon'
-	import toast from 'svelte-french-toast'
 	import { onMount } from 'svelte'
-	import { resolve } from '$app/paths'
+	import toast from 'svelte-french-toast'
+
+	type SortKey = 'title' | 'artist' | 'modifiedAt'
+	type SortDir = 'asc' | 'desc'
 
 	let projects = $state<ProjectSummary[]>([])
 	let loading = $state(true)
 	let importInput = $state<HTMLInputElement>()
+	let query = $state('')
+	let sortKey = $state<SortKey>('modifiedAt')
+	let sortDir = $state<SortDir>('desc')
+
+	const visibleProjects = $derived.by(() => {
+		const q = query.trim().toLowerCase()
+		const filtered = q
+			? projects.filter(
+					(p) => p.title.toLowerCase().includes(q) || p.artist.toLowerCase().includes(q),
+				)
+			: projects.slice()
+
+		const dir = sortDir === 'asc' ? 1 : -1
+		filtered.sort((a, b) => {
+			if (sortKey === 'modifiedAt') return (a.modifiedAt - b.modifiedAt) * dir
+			return a[sortKey].localeCompare(b[sortKey], undefined, { sensitivity: 'base' }) * dir
+		})
+		return filtered
+	})
+
+	function toggleSort(key: SortKey) {
+		if (sortKey === key) {
+			sortDir = sortDir === 'asc' ? 'desc' : 'asc'
+		} else {
+			sortKey = key
+			sortDir = key === 'modifiedAt' ? 'desc' : 'asc'
+		}
+	}
 
 	onMount(() => {
 		loadProjects()
@@ -60,6 +97,23 @@
 		}
 	}
 
+	async function handleExport(id: string, title: string) {
+		const toastId = toast.loading('Saving project archive…')
+		try {
+			const blob = await exportProjectAsKary(id)
+			const url = URL.createObjectURL(blob)
+			const a = document.createElement('a')
+			a.href = url
+			a.download = `${title || 'project'}.kary`
+			a.click()
+			URL.revokeObjectURL(url)
+			toast.success('Archive saved.', { id: toastId })
+		} catch (e) {
+			toast.error('Failed to save archive.', { id: toastId })
+			console.error(e)
+		}
+	}
+
 	async function handleDelete(id: string, title: string) {
 		if (!confirm(`Delete "${title}"? This cannot be undone.`)) return
 		await deleteProject(id)
@@ -68,52 +122,135 @@
 	}
 </script>
 
-<section class="mx-auto flex min-h-screen max-w-[80ch] flex-col justify-center gap-2 p-4">
-	<h1 class="text-3xl font-bold text-zinc-50">kary</h1>
-	<h2 class="text-xl">a karaoke song editor</h2>
+<svelte:head>
+	<title>{import.meta.env.DEV && '[dev] '}Home - kary</title>
+</svelte:head>
 
-	<div class="mt-6 grid grid-cols-2 gap-8">
-		<Button type="anchor" large primary href="/new/metadata">
-			<PlusIcon class="size-7" weight="bold" />
-			New
-		</Button>
-		<Button large onclick={handleImport}>
-			<UploadIcon class="size-7" weight="bold" />
-			Import .kary
-		</Button>
-	</div>
-
-	{#if loading}
-		<p class="mt-8 text-zinc-500">Loading projects...</p>
-	{:else if projects.length > 0}
-		<h3 class="mt-8 text-lg font-semibold text-zinc-50">Projects</h3>
-		<div class="space-y-1">
-			{#each projects as project (project.id)}
-				<div class="flex items-center gap-3 rounded transition-colors hover:bg-zinc-800">
-					<button
-						class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-4 py-3 text-left"
-						onclick={() => openProjectById(project.id)}
-					>
-						<FolderOpenIcon class="size-5 shrink-0 text-zinc-400" weight="bold" />
-						<div class="min-w-0">
-							<p class="truncate font-medium text-zinc-200">{project.title || '(untitled)'}</p>
-							{#if project.artist}
-								<p class="truncate text-sm text-zinc-500">{project.artist}</p>
-							{/if}
-						</div>
-					</button>
-					<button
-						class="mr-2 cursor-pointer rounded p-2 text-zinc-500 transition-colors hover:bg-zinc-700 hover:text-red-400"
-						onclick={() => handleDelete(project.id, project.title)}
-						title="Delete project"
-					>
-						<TrashIcon class="size-4" />
-					</button>
-				</div>
-			{/each}
+<div class="flex h-screen">
+	<aside class="flex w-64 shrink-0 flex-col gap-6 border-r border-zinc-700 p-6">
+		<div>
+			<h1 class="text-3xl font-bold text-zinc-50">kary</h1>
+			<h2 class="text-sm text-zinc-400">a karaoke song editor</h2>
 		</div>
-	{/if}
-</section>
+
+		<div class="flex flex-col gap-3">
+			<Button type="anchor" primary href="/new/metadata">
+				<PlusIcon class="size-5" weight="bold" />
+				New
+			</Button>
+			<Button onclick={handleImport}>
+				<UploadIcon class="size-5" weight="bold" />
+				Import .kary
+			</Button>
+		</div>
+
+		<p class="mt-auto text-xs text-zinc-600">
+			v{__APP_VERSION__} · {__GIT_COMMIT__}
+		</p>
+	</aside>
+
+	<main class="flex min-w-0 flex-1 flex-col">
+		{#if loading}
+			<p class="m-6 text-zinc-500">Loading projects...</p>
+		{:else if projects.length === 0}
+			<div class="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+				<MusicNotesIcon class="size-12 text-zinc-600" weight="duotone" />
+				<p class="text-zinc-400">No projects yet</p>
+				<p class="text-sm text-zinc-600">Create one with the New button to get started.</p>
+			</div>
+		{:else}
+			<input
+				type="text"
+				placeholder="Search projects..."
+				bind:value={query}
+				class="m-6 mb-4 block w-full max-w-sm rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+			/>
+
+			<div class="min-h-0 flex-1 overflow-y-auto">
+				<table class="w-full border-collapse text-left text-sm">
+					<thead class="sticky top-0 bg-zinc-900">
+						<tr class="border-b border-zinc-700 text-zinc-400">
+							{#snippet header(key: SortKey, label: string, className?: string)}
+								<th class=" py-2 font-medium {className} ">
+									<button
+										class="flex cursor-pointer items-center gap-1 hover:text-zinc-200"
+										onclick={() => toggleSort(key)}
+									>
+										{label}
+										{#if sortKey === key}
+											{#if sortDir === 'asc'}
+												<CaretUpIcon class="size-3" weight="bold" />
+											{:else}
+												<CaretDownIcon class="size-3" weight="bold" />
+											{/if}
+										{/if}
+									</button>
+								</th>
+							{/snippet}
+							{@render header('title', 'Title', 'pl-6')}
+							{@render header('artist', 'Artist')}
+							{@render header('modifiedAt', 'Last edited', 'pr-6')}
+							<th class="w-20"></th>
+						</tr>
+					</thead>
+					<tbody>
+						{#if visibleProjects.length === 0}
+							<tr class="px-6">
+								<td colspan="4" class="py-8 text-center text-zinc-500"
+									>No projects match "{query}".</td
+								>
+							</tr>
+						{:else}
+							{#each visibleProjects as project (project.id)}
+								<tr
+									class="group cursor-pointer border-b border-zinc-800 transition-colors hover:bg-zinc-800"
+									onclick={() => openProjectById(project.id)}
+								>
+									<td class="truncate py-3 pr-4 pl-6 font-medium text-zinc-200">
+										{project.title || '(untitled)'}
+									</td>
+									<td class="truncate py-3 pr-4 text-zinc-400">{project.artist}</td>
+									<td
+										class="py-3 pr-4 whitespace-nowrap text-zinc-500"
+										title={project.modifiedAt
+											? new Date(project.modifiedAt).toLocaleString()
+											: undefined}
+									>
+										{formatRelativeTime(project.modifiedAt)}
+									</td>
+									<td class="py-3 pr-4">
+										<div class="flex items-center gap-1">
+											<button
+												class="cursor-pointer rounded p-2 text-zinc-500 opacity-0 transition-colors group-hover:opacity-100 hover:bg-zinc-700 hover:text-zinc-200"
+												onclick={(e) => {
+													e.stopPropagation()
+													handleExport(project.id, project.title)
+												}}
+												title="Save .kary"
+											>
+												<DownloadSimpleIcon class="size-4" />
+											</button>
+											<button
+												class="cursor-pointer rounded p-2 text-zinc-500 opacity-0 transition-colors group-hover:opacity-100 hover:bg-zinc-700 hover:text-red-400"
+												onclick={(e) => {
+													e.stopPropagation()
+													handleDelete(project.id, project.title)
+												}}
+												title="Delete project"
+											>
+												<TrashIcon class="size-4" />
+											</button>
+										</div>
+									</td>
+								</tr>
+							{/each}
+						{/if}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</main>
+</div>
 
 <input
 	type="file"
@@ -122,6 +259,3 @@
 	bind:this={importInput}
 	onchange={handleImportSelection}
 />
-
-<style>
-</style>

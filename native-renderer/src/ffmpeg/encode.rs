@@ -45,40 +45,59 @@ impl std::fmt::Display for VideoEncoderKind {
     }
 }
 
-/// Detect the best available H.264 hardware encoder, or fall back to libx264.
-pub fn detect_best_encoder() -> VideoEncoderKind {
+const VAAPI_PROBE_ARGS: &[&str] = &[
+    "-init_hw_device",
+    "vaapi=va:/dev/dri/renderD128",
+    "-vf",
+    "format=nv12,hwupload",
+];
+
+/// Detect the best available AV1 encoder, or fall back to libsvtav1 or libx264 if no AV1 encoder is available.
+pub fn detect_best_av1_encoder() -> VideoEncoderKind {
     let encoders = query_available_encoders();
 
-    // Prefer VAAPI (AMD/Intel, well-supported on Linux)
-    if encoders.contains("h264_vaapi")
-        && probe_encoder_works(
-            "h264_vaapi",
-            &[
-                "-init_hw_device",
-                "vaapi=va:/dev/dri/renderD128",
-                "-vf",
-                "format=nv12,hwupload",
-            ],
-        )
-    {
+    if encoders.contains("av1_vaapi") && probe_encoder_works("av1_vaapi", VAAPI_PROBE_ARGS) {
+        return VideoEncoderKind::Av1Vaapi;
+    }
+    if encoders.contains("av1_nvenc") && probe_encoder_works("av1_nvenc", &[]) {
+        return VideoEncoderKind::Av1Nvenc;
+    }
+    if encoders.contains("av1_amf") && probe_encoder_works("av1_amf", &[]) {
+        return VideoEncoderKind::Av1Amf;
+    }
+    if encoders.contains("libsvtav1") {
+        return VideoEncoderKind::SvtAv1;
+    }
+
+    // Fall back to software H.264 if no AV1 encoder is available
+    eprintln!("Warning: No AV1 encoder found, falling back to libx264");
+    VideoEncoderKind::Libx264
+}
+
+// Detect the best available H.264 encoder, or fall back to libx264.
+pub fn detect_best_h264_encoder() -> VideoEncoderKind {
+    let encoders = query_available_encoders();
+
+    if encoders.contains("h264_vaapi") && probe_encoder_works("h264_vaapi", VAAPI_PROBE_ARGS) {
         return VideoEncoderKind::Vaapi;
     }
-    // Then NVENC
     if encoders.contains("h264_nvenc") && probe_encoder_works("h264_nvenc", &[]) {
         return VideoEncoderKind::Nvenc;
     }
-    // Then AMF
     if encoders.contains("h264_amf") && probe_encoder_works("h264_amf", &[]) {
         return VideoEncoderKind::Amf;
     }
 
+    // Fall back to software encoding if no hardware encoder is available
     VideoEncoderKind::Libx264
 }
 
-/// Detect the best available AV1 encoder, or fall back to libsvtav1.
-pub fn detect_best_av1_encoder() -> VideoEncoderKind {
+/// Detect the best available encoder overall, preferring hardware AV1, then
+/// hardware H.264, then software encoders.
+pub fn detect_best_auto_encoder() -> VideoEncoderKind {
     let encoders = query_available_encoders();
 
+    // Hardware AV1 first (best compression, GPU-accelerated)
     if encoders.contains("av1_vaapi")
         && probe_encoder_works(
             "av1_vaapi",
@@ -98,13 +117,67 @@ pub fn detect_best_av1_encoder() -> VideoEncoderKind {
     if encoders.contains("av1_amf") && probe_encoder_works("av1_amf", &[]) {
         return VideoEncoderKind::Av1Amf;
     }
-    if encoders.contains("libsvtav1") {
-        return VideoEncoderKind::SvtAv1;
+
+    // Hardware H.264 next
+    if encoders.contains("h264_vaapi") && probe_encoder_works("h264_vaapi", VAAPI_PROBE_ARGS) {
+        return VideoEncoderKind::Vaapi;
+    }
+    if encoders.contains("h264_nvenc") && probe_encoder_works("h264_nvenc", &[]) {
+        return VideoEncoderKind::Nvenc;
+    }
+    if encoders.contains("h264_amf") && probe_encoder_works("h264_amf", &[]) {
+        return VideoEncoderKind::Amf;
     }
 
-    // Fall back to software H.264 if no AV1 encoder is available
-    eprintln!("Warning: No AV1 encoder found, falling back to libx264");
+    // Software encoders last (libx264 is always available and fast)
     VideoEncoderKind::Libx264
+}
+
+/// List the encoder selection ids (matching `parse_encoder_kind` / the web
+/// dropdown) that actually work on this machine, so the client can hide options
+/// that would fail. `auto` and `x264` are always included.
+pub fn working_encoder_ids() -> Vec<&'static str> {
+    let encoders = query_available_encoders();
+    let mut ids = vec!["auto", "x264"];
+
+    let h264_vaapi =
+        encoders.contains("h264_vaapi") && probe_encoder_works("h264_vaapi", VAAPI_PROBE_ARGS);
+    let h264_nvenc = encoders.contains("h264_nvenc") && probe_encoder_works("h264_nvenc", &[]);
+    let h264_amf = encoders.contains("h264_amf") && probe_encoder_works("h264_amf", &[]);
+    if h264_vaapi || h264_nvenc || h264_amf {
+        ids.push("h264");
+    }
+    if h264_vaapi {
+        ids.push("vaapi");
+    }
+    if h264_nvenc {
+        ids.push("nvenc");
+    }
+    if h264_amf {
+        ids.push("amf");
+    }
+
+    let av1_vaapi =
+        encoders.contains("av1_vaapi") && probe_encoder_works("av1_vaapi", VAAPI_PROBE_ARGS);
+    let av1_nvenc = encoders.contains("av1_nvenc") && probe_encoder_works("av1_nvenc", &[]);
+    let av1_amf = encoders.contains("av1_amf") && probe_encoder_works("av1_amf", &[]);
+    let svtav1 = encoders.contains("libsvtav1");
+    if av1_vaapi || av1_nvenc || av1_amf || svtav1 {
+        ids.push("av1");
+    }
+    if av1_vaapi {
+        ids.push("av1-vaapi");
+    }
+    if av1_nvenc {
+        ids.push("av1-nvenc");
+    }
+    if av1_amf {
+        ids.push("av1-amf");
+    }
+    if svtav1 {
+        ids.push("svtav1");
+    }
+    ids
 }
 
 /// Query FFmpeg for the list of available encoders.
@@ -143,19 +216,24 @@ fn probe_encoder_works(encoder: &str, extra_args: &[&str]) -> bool {
 }
 
 /// Parse encoder kind from CLI string.
-/// Returns `(Option<kind>, is_av1_auto)` — `None` kind means auto-detect.
+/// Returns `(Option<kind>, is_auto)` — `None` kind means auto-detect.
 pub fn parse_encoder_kind(s: &str) -> (Option<VideoEncoderKind>, bool) {
     match s {
         "auto" => (None, false),
+        "h264" | "h264-auto" | "h264_auto" => (None, true), // auto-detect best H.264 encoder
+        "av1" | "av1-auto" | "av1_auto" => (None, true),    // auto-detect best AV1 encoder
+
         "x264" | "libx264" | "sw" | "software" => (Some(VideoEncoderKind::Libx264), false),
-        "vaapi" | "h264_vaapi" => (Some(VideoEncoderKind::Vaapi), false),
-        "nvenc" | "h264_nvenc" => (Some(VideoEncoderKind::Nvenc), false),
-        "amf" | "h264_amf" => (Some(VideoEncoderKind::Amf), false),
-        "av1" | "av1-auto" => (None, true), // auto-detect best AV1 encoder
         "svtav1" | "libsvtav1" | "svt-av1" => (Some(VideoEncoderKind::SvtAv1), false),
+
+        "vaapi" | "h264-vaapi" | "h264_vaapi" => (Some(VideoEncoderKind::Vaapi), false),
+        "nvenc" | "h264-nvenc" | "h264_nvenc" => (Some(VideoEncoderKind::Nvenc), false),
+        "amf" | "h264-amf" | "h264_amf" => (Some(VideoEncoderKind::Amf), false),
+
         "av1_vaapi" | "av1-vaapi" => (Some(VideoEncoderKind::Av1Vaapi), false),
         "av1_nvenc" | "av1-nvenc" => (Some(VideoEncoderKind::Av1Nvenc), false),
         "av1_amf" | "av1-amf" => (Some(VideoEncoderKind::Av1Amf), false),
+
         _ => (None, false),
     }
 }

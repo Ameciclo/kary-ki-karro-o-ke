@@ -40,6 +40,17 @@ export interface SlotEvent {
 	 * This value is always resolved by computeSegmentEvents.
 	 */
 	clearTime: number
+	/**
+	 * Final y-position (px from top of canvas) for this slot.
+	 * Populated by `assignSlotPositions`. 0 until layout pass runs.
+	 */
+	y: number
+	/**
+	 * Final height (px) reserved for this slot occupancy. Equals the max
+	 * height across all events on the same slot index within the segment,
+	 * so slot reuses inherit a stable y. Populated by `assignSlotPositions`.
+	 */
+	height: number
 }
 
 /**
@@ -49,6 +60,10 @@ export interface SlotSnapshot {
 	line: DisplayLine
 	drawTime: number
 	clearTime: number
+	/** Frozen y-position (px) for this slot, from `assignSlotPositions`. */
+	y: number
+	/** Reserved height (px), from `assignSlotPositions`. */
+	height: number
 }
 
 // ---------------------------------------------------------------------------
@@ -100,6 +115,8 @@ export function computeSegmentEvents(
 				line,
 				drawTime: -Infinity,
 				clearTime: Infinity,
+				y: 0,
+				height: 0,
 			})
 		}
 		return events
@@ -117,6 +134,8 @@ export function computeSegmentEvents(
 				line,
 				drawTime: initialDrawTime,
 				clearTime: -1, // resolved below
+				y: 0,
+				height: 0,
 			})
 		}
 	}
@@ -230,6 +249,8 @@ export function computeSegmentEvents(
 							line: incomingLine,
 							drawTime,
 							clearTime: -1,
+							y: 0,
+							height: 0,
 						})
 					}
 				}
@@ -267,6 +288,8 @@ export function computeSegmentEvents(
 								line: incomingLine,
 								drawTime,
 								clearTime: -1,
+								y: 0,
+								height: 0,
 							})
 						}
 					}
@@ -291,6 +314,8 @@ export function computeSegmentEvents(
 								line: incomingLine,
 								drawTime,
 								clearTime: -1,
+								y: 0,
+								height: 0,
 							})
 						}
 					}
@@ -401,9 +426,78 @@ export function querySegmentSlots(
 				line: ev.line,
 				drawTime: ev.drawTime,
 				clearTime: ev.clearTime,
+				y: ev.y,
+				height: ev.height,
 			}
 		}
 	}
 
 	return slots
+}
+
+// ---------------------------------------------------------------------------
+// assignSlotPositions
+// ---------------------------------------------------------------------------
+
+export type VerticalPosition = 'top' | 'middle' | 'bottom'
+
+export interface SlotLayoutParams {
+	/** Returns the rendered height (px) of a DisplayLine, including any sublines. */
+	getLineHeight: (line: DisplayLine) => number
+	/** Vertical gap (px) inserted between adjacent slots. */
+	lineSpacing: number
+	/** Canvas / preview area height in px. */
+	canvasHeight: number
+	/** Padding (px) reserved between the slot block and the canvas edge. */
+	padding: number
+	/** Where to anchor the slot block within the canvas. */
+	verticalPosition: VerticalPosition
+}
+
+/**
+ * Walk a precomputed event list and stamp each event with a deterministic
+ * y-position and reserved height.
+ *
+ * For each physical slot index used in the segment, we reserve `max(height
+ * over all events on that slot)` so a slot occupied by successive lines of
+ * different heights keeps a stable y. The block of all used slots is then
+ * anchored according to `verticalPosition`. Result: y is a pure function of
+ * the segment + style + canvas dims — scrubbing and verticalPosition changes
+ * recompute correctly without any live cache.
+ *
+ * Mutates `events` in place.
+ */
+export function assignSlotPositions(events: SlotEvent[], params: SlotLayoutParams): void {
+	if (events.length === 0) return
+
+	const slotHeights = new Map<number, number>()
+	for (const ev of events) {
+		if (!ev.line) continue
+		const h = params.getLineHeight(ev.line)
+		const prev = slotHeights.get(ev.slot) ?? 0
+		if (h > prev) slotHeights.set(ev.slot, h)
+	}
+
+	const slotIndices = [...slotHeights.keys()].sort((a, b) => a - b)
+	const slotRelY = new Map<number, number>()
+	let cursor = 0
+	for (const idx of slotIndices) {
+		slotRelY.set(idx, cursor)
+		cursor += (slotHeights.get(idx) ?? 0) + params.lineSpacing
+	}
+	const totalHeight = Math.max(0, cursor - params.lineSpacing)
+
+	let startY: number
+	if (params.verticalPosition === 'top') {
+		startY = params.padding
+	} else if (params.verticalPosition === 'middle') {
+		startY = (params.canvasHeight - totalHeight) / 2
+	} else {
+		startY = params.canvasHeight - totalHeight - params.padding
+	}
+
+	for (const ev of events) {
+		ev.height = slotHeights.get(ev.slot) ?? 0
+		ev.y = startY + (slotRelY.get(ev.slot) ?? 0)
+	}
 }

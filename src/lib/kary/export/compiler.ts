@@ -9,9 +9,17 @@
 // ---------------------------------------------------------------------------
 
 import type { LineTiming, Project } from '../kary'
+import { resolveCountdown } from '../countdown'
 import { parseLyrics } from '../lyrics/parser'
-import { prepareLines, type DisplayLine, type Segment } from '../lyrics/layout'
-import { computeSegmentEvents } from '../lyrics/slots'
+import {
+	computeLineHeight,
+	prepareInterludes,
+	prepareLines,
+	resolveInterludeWindow,
+	type DisplayLine,
+	type Segment,
+} from '../lyrics/layout'
+import { assignSlotPositions, computeSegmentEvents } from '../lyrics/slots'
 import type {
 	AudioInstruction,
 	BgLayerInstruction,
@@ -27,6 +35,8 @@ import type {
 	TextElementUndrawInstruction,
 	TimedInstr,
 	UndrawInstruction,
+	WidgetDrawInstruction,
+	WidgetUndrawInstruction,
 	WordFill,
 } from './isa'
 
@@ -98,6 +108,7 @@ export function compile(project: Project, mediaDuration: number, fps: number): P
 						color: layer.color,
 						opacity: layer.opacity,
 						backdropBlur: layer.backdropBlur,
+						backdropBlurMode: layer.backdropBlurMode,
 					},
 				}
 				break
@@ -113,6 +124,7 @@ export function compile(project: Project, mediaDuration: number, fps: number): P
 						stop2: layer.stop2,
 						opacity: layer.opacity,
 						backdropBlur: layer.backdropBlur,
+						backdropBlurMode: layer.backdropBlurMode,
 					},
 				}
 				break
@@ -179,6 +191,7 @@ export function compile(project: Project, mediaDuration: number, fps: number): P
 			y: el.y,
 			fontFamily: el.fontFamily,
 			fontWeight: el.fontWeight,
+			fontStyle: el.fontStyle,
 			fontSize: el.fontSize,
 			color: el.color,
 			outlineWidth: el.outlineWidth,
@@ -196,6 +209,74 @@ export function compile(project: Project, mediaDuration: number, fps: number): P
 			id: el.id,
 		}
 		events.push(undrawInstr)
+	}
+
+	// --- Interlude widget instructions ---
+	const placements = prepareInterludes(doc.nodes, project.timing, mediaDuration, P, Q, F)
+	for (const p of placements) {
+		const { start, end } = resolveInterludeWindow(
+			p,
+			project.interludes.find((o) => o.index === p.ordinal),
+		)
+		// Skip windows with no positive duration (diagnostic surfaces the error).
+		if (end - start <= 0) continue
+
+		const id = `interlude-${p.ordinal}`
+		const widgetDraw: WidgetDrawInstruction = {
+			op: 'WIDGET_DRAW',
+			time: start,
+			endTime: end,
+			id,
+			kind: p.style,
+			count: p.count,
+			fill: p.fill,
+			size: p.size,
+		}
+		events.push(widgetDraw)
+
+		const widgetUndraw: WidgetUndrawInstruction = {
+			op: 'WIDGET_UNDRAW',
+			time: end,
+			id,
+		}
+		events.push(widgetUndraw)
+	}
+
+	// --- Countdown instructions (resolve the window over the beat grid into
+	// TEXT_DRAW numerals) ---
+	for (const cd of project.countdowns) {
+		const ticks = resolveCountdown(cd)
+		for (let i = 0; i < ticks.length; i++) {
+			const tick = ticks[i]
+			const id = `countdown-${cd.id}-${i}`
+			const drawInstr: TextElementDrawInstruction = {
+				op: 'TEXT_DRAW',
+				time: tick.time,
+				id,
+				text: String(tick.value),
+				x: cd.x,
+				y: cd.y,
+				fontFamily: cd.fontFamily,
+				fontWeight: cd.fontWeight,
+				fontStyle: cd.fontStyle,
+				fontSize: cd.fontSize,
+				color: cd.color,
+				outlineWidth: cd.outlineWidth,
+				outlineColor: cd.outlineColor,
+				opacity: cd.opacity,
+				fadeIn: tick.fadeIn,
+				fadeOut: tick.fadeOut,
+				duration: tick.duration,
+			}
+			events.push(drawInstr)
+
+			const undrawInstr: TextElementUndrawInstruction = {
+				op: 'TEXT_UNDRAW',
+				time: tick.time + tick.duration,
+				id,
+			}
+			events.push(undrawInstr)
+		}
 	}
 
 	// End marker
@@ -280,12 +361,31 @@ function compileSegment(
 	mediaDuration: number,
 	events: TimedInstr[],
 ): void {
-	// Use the shared slot algorithm to get the canonical event list.
+	// Use the shared slot algorithm to get the canonical event list, then
+	// stamp deterministic y/height onto each event so the renderer reads
+	// position directly from the DRAW instruction.
 	const slotEvents = computeSegmentEvents(segment, M, B, P, Q, F)
+	assignSlotPositions(slotEvents, {
+		getLineHeight: (l) => computeLineHeight(l, style),
+		lineSpacing: style.lineSpacing,
+		canvasHeight: CANVAS_H,
+		padding: style.padding,
+		verticalPosition: style.verticalPosition,
+	})
 
 	for (const ev of slotEvents) {
 		if (ev.line) {
-			emitDraw(events, ev.drawTime, ev.slot, ev.line, timings, style, mediaDuration)
+			emitDraw(
+				events,
+				ev.drawTime,
+				ev.slot,
+				ev.line,
+				ev.y,
+				ev.height,
+				timings,
+				style,
+				mediaDuration,
+			)
 		}
 		// Emit UNDRAW when the line clears (if it has a finite clearTime)
 		if (ev.clearTime !== -1 && ev.clearTime !== Infinity) {
@@ -304,6 +404,8 @@ function emitDraw(
 	drawTime: number,
 	slot: number,
 	line: DisplayLine,
+	y: number,
+	height: number,
 	timings: LineTiming[],
 	style: Project['style'],
 	mediaDuration: number,
@@ -317,6 +419,16 @@ function emitDraw(
 		textColor: style.textColor,
 		darkTextColor: style.darkTextColor,
 		fill,
+		wsDiscard: line.wsDiscard,
+		gaps: line.gaps.slice(),
+		sublines: line.sublines.map((s) => ({
+			kind: s.kind,
+			langTag: s.langTag,
+			text: s.text,
+			tokens: s.tokens.slice(),
+		})),
+		y,
+		height,
 	}
 	events.push(instr)
 }

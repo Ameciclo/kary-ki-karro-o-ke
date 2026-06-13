@@ -11,6 +11,15 @@ use serde::Deserialize;
 // Background layer definitions
 // ---------------------------------------------------------------------------
 
+/// How a layer's backdrop blur is masked: by the layer's own alpha, or the whole screen.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum BackdropBlurMode {
+    #[default]
+    Alpha,
+    Screen,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind")]
 pub enum BgLayerDef {
@@ -20,6 +29,8 @@ pub enum BgLayerDef {
         opacity: f64,
         #[serde(rename = "backdropBlur")]
         backdrop_blur: f64,
+        #[serde(rename = "backdropBlurMode", default)]
+        backdrop_blur_mode: BackdropBlurMode,
     },
     #[serde(rename = "gradient")]
     Gradient {
@@ -31,6 +42,8 @@ pub enum BgLayerDef {
         opacity: f64,
         #[serde(rename = "backdropBlur")]
         backdrop_blur: f64,
+        #[serde(rename = "backdropBlurMode", default)]
+        backdrop_blur_mode: BackdropBlurMode,
     },
     #[serde(rename = "video")]
     Video {
@@ -72,6 +85,25 @@ pub struct FillSpec {
     pub words: Option<Vec<WordFill>>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct SublineSpec {
+    pub kind: String, // "ruby" | "tr"
+    #[serde(rename = "langTag")]
+    #[allow(dead_code)]
+    pub lang_tag: Option<String>,
+    pub text: String,
+    pub tokens: Vec<String>,
+}
+
+/// Per-boundary whitespace handling in `[whitespace discard]` mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GapKind {
+    Auto,
+    Tight,
+    Space,
+}
+
 // ---------------------------------------------------------------------------
 // Style (embedded in SETUP instruction)
 // ---------------------------------------------------------------------------
@@ -83,6 +115,8 @@ pub struct Style {
     pub font_family: String,
     #[serde(rename = "fontWeight")]
     pub font_weight: f64,
+    #[serde(rename = "fontStyle")]
+    pub font_style: String,
     #[serde(rename = "textSize")]
     pub text_size: f64,
     #[serde(rename = "textColor")]
@@ -104,6 +138,44 @@ pub struct Style {
     pub padding: f64,
     #[serde(rename = "fadeDuration")]
     pub fade_duration: f64,
+    #[serde(rename = "rubyFontFamily")]
+    pub ruby_font_family: String,
+    #[serde(rename = "rubyFontWeight")]
+    pub ruby_font_weight: f64,
+    #[serde(rename = "rubyFontStyle")]
+    pub ruby_font_style: String,
+    #[serde(rename = "rubySize")]
+    pub ruby_size: f64,
+    #[serde(rename = "rubyColor")]
+    pub ruby_color: String,
+    #[serde(rename = "rubyDarkColor")]
+    pub ruby_dark_color: String,
+    #[serde(rename = "rubyOutlineColor")]
+    pub ruby_outline_color: String,
+    #[serde(rename = "rubyOutlineWidth")]
+    pub ruby_outline_width: f64,
+    #[serde(rename = "rubyPosition")]
+    pub ruby_position: String,
+    #[serde(rename = "rubyGap")]
+    pub ruby_gap: f64,
+    #[serde(rename = "trFontFamily")]
+    pub tr_font_family: String,
+    #[serde(rename = "trFontWeight")]
+    pub tr_font_weight: f64,
+    #[serde(rename = "trFontStyle")]
+    pub tr_font_style: String,
+    #[serde(rename = "trSize")]
+    pub tr_size: f64,
+    #[serde(rename = "trColor")]
+    pub tr_color: String,
+    #[serde(rename = "trOutlineColor")]
+    pub tr_outline_color: String,
+    #[serde(rename = "trOutlineWidth")]
+    pub tr_outline_width: f64,
+    #[serde(rename = "trPosition")]
+    pub tr_position: String,
+    #[serde(rename = "trGap")]
+    pub tr_gap: f64,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
@@ -139,7 +211,7 @@ pub enum SetupInstr {
         height: u32,
         fps: u32,
         duration: f64,
-        style: Style,
+        style: Box<Style>,
         #[serde(rename = "slotCount")]
         slot_count: u32,
     },
@@ -171,6 +243,13 @@ pub enum TimedInstr {
         #[serde(rename = "darkTextColor")]
         dark_text_color: String,
         fill: Option<FillSpec>,
+        #[serde(rename = "wsDiscard")]
+        ws_discard: bool,
+        #[serde(default)]
+        gaps: Vec<GapKind>,
+        sublines: Vec<SublineSpec>,
+        y: f64,
+        height: f64,
     },
     UNDRAW {
         time: f64,
@@ -199,6 +278,8 @@ pub enum TimedInstr {
         font_weight: f64,
         #[serde(rename = "fontSize")]
         font_size: f64,
+        #[serde(rename = "fontStyle")]
+        font_style: String,
         color: String,
         #[serde(rename = "outlineWidth")]
         outline_width: f64,
@@ -215,6 +296,22 @@ pub enum TimedInstr {
         time: f64,
         id: String,
     },
+    WIDGET_DRAW {
+        time: f64,
+        #[serde(rename = "endTime")]
+        end_time: f64,
+        id: String,
+        kind: String,
+        count: u32,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        size: Option<f64>,
+    },
+    WIDGET_UNDRAW {
+        time: f64,
+        id: String,
+    },
 }
 
 impl TimedInstr {
@@ -227,6 +324,8 @@ impl TimedInstr {
             TimedInstr::END { time, .. } => *time,
             TimedInstr::TEXT_DRAW { time, .. } => *time,
             TimedInstr::TEXT_UNDRAW { time, .. } => *time,
+            TimedInstr::WIDGET_DRAW { time, .. } => *time,
+            TimedInstr::WIDGET_UNDRAW { time, .. } => *time,
         }
     }
 }
@@ -245,6 +344,7 @@ pub struct TextElementState {
     pub font_family: String,
     pub font_weight: f64,
     pub font_size: f64,
+    pub font_style: String,
     pub color: String,
     pub outline_width: f64,
     pub outline_color: String,
@@ -257,6 +357,18 @@ pub struct TextElementState {
 }
 
 #[derive(Debug, Clone)]
+pub struct WidgetState {
+    #[allow(dead_code)]
+    pub id: String,
+    pub kind: String,
+    pub count: u32,
+    pub fill: Option<String>,
+    pub size: Option<f64>,
+    pub draw_time: f64,
+    pub end_time: f64,
+}
+
+#[derive(Debug, Clone)]
 pub struct SlotState {
     pub text: String,
     pub text_color: String,
@@ -264,6 +376,12 @@ pub struct SlotState {
     pub draw_time: f64,
     pub clear_time: f64, // -1.0 if still active
     pub fill: Option<FillSpec>,
+    pub ws_discard: bool,
+    pub gaps: Vec<GapKind>,
+    pub sublines: Vec<SublineSpec>,
+    pub y: f64,
+    #[allow(dead_code)]
+    pub height: f64,
 }
 
 // ---------------------------------------------------------------------------

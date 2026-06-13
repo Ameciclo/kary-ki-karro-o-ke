@@ -3,11 +3,14 @@ import type { LayoutIssue } from '$lib/kary/layout-issues'
 import type {
 	AudioEntry,
 	BackgroundLayer,
+	Countdown,
 	ImageLayer,
+	InterludeTiming,
 	Project,
 	TextElement,
 	VideoLayer,
 } from '$lib/kary/kary'
+import { defaultCountdown } from '$lib/kary/defaults'
 import { type AppSettings, loadSettings, saveSettings as persistSettings } from '$lib/kary/settings'
 import {
 	addMediaToProject,
@@ -17,7 +20,10 @@ import {
 	setLastOpenedProject,
 } from '$lib/kary/storage'
 import { parseLyrics } from '$lib/kary/lyrics/parser'
+import { metronomeTick, resetMetronome } from '$lib/kary/metronome'
+export { fitCountdownGrid } from '$lib/kary/countdown'
 import { prepareLines, type Segment } from '$lib/kary/lyrics/layout'
+import { createTombstone, reconcile } from '$lib/kary/lyrics/reconcile'
 import { SvelteMap } from 'svelte/reactivity'
 import { extractWaveform, type WaveformData } from './timeline/waveform'
 import toast from 'svelte-french-toast'
@@ -90,6 +96,36 @@ export function lyricsSegments() {
 	return _lyricsSegments
 }
 
+/**
+ * Session-only cache of timings whose lines were deleted, so an undo or a
+ * cut/paste line-move can restore them. Keyed by exact line text; not persisted.
+ */
+const timingTombstone = createTombstone()
+
+/**
+ * Apply an edit to the lyrics text, remapping stored line/interlude timings so
+ * each stays attached to its original line even when ordinals shift. Call this
+ * instead of assigning `project.lyrics` directly.
+ */
+export function updateLyrics(newText: string): void {
+	const project = editorState.project
+	if (!project || project.lyrics === newText) return
+
+	const oldNodes = parseLyrics(project.lyrics).nodes
+	const newNodes = parseLyrics(newText).nodes
+	const { timing, interludes } = reconcile(
+		oldNodes,
+		newNodes,
+		project.timing,
+		project.interludes,
+		timingTombstone,
+	)
+	project.timing = timing
+	project.interludes = interludes
+	project.lyrics = newText
+	markDirty()
+}
+
 // ---------------------------------------------------------------------------
 // App settings (persisted in localStorage)
 // ---------------------------------------------------------------------------
@@ -106,6 +142,7 @@ export async function openProject(projectId: string): Promise<boolean> {
 	const result = await loadProject(projectId)
 	if (!result) return false
 
+	timingTombstone.length = 0
 	editorState.projectId = projectId
 	editorState.project = result.project
 	editorState.mediaFiles = result.mediaFiles
@@ -164,7 +201,9 @@ async function initMediaElements(): Promise<void> {
 				video.addEventListener(
 					'loadeddata',
 					() => {
-						editorState.duration = Math.max(editorState.duration, video.duration)
+						// Project end accounts for the layer's startTime offset (a video
+						// placed at +5s extends the timeline to startTime + its duration).
+						editorState.duration = Math.max(editorState.duration, layer.startTime + video.duration)
 						if (editorState.currentTime > 0) {
 							const videoTime = Math.max(0, editorState.currentTime - layer.startTime)
 							video.addEventListener('seeked', () => resolve(), { once: true })
@@ -264,23 +303,62 @@ function cleanupMediaElements(): void {
 // ---------------------------------------------------------------------------
 
 let rafId: number | null = null
+let lastWallMs = 0
+
+/**
+ * Start/stop/resync video layers against the current project time. A video
+ * layer is active only within [startTime, startTime + its content duration);
+ * outside that window it is paused (and the renderer hides it). Inside, it is
+ * (re)started and kept roughly in sync with project time. Video currentTime is
+ * always clamped to ≥ 0 so a positive startTime never seeks to a negative time.
+ */
+function syncVideoPlayback(): void {
+	for (const [path, el] of editorState.videoElements) {
+		const st = editorState.videoStartTimes.get(path) ?? 0
+		const dur = Number.isFinite(el.duration) ? el.duration : Infinity
+		const t = editorState.currentTime
+		const inWindow = t >= st && t < st + dur
+		if (inWindow) {
+			if (el.paused) {
+				const target = Math.max(0, t - st)
+				if (Math.abs(el.currentTime - target) > 0.1) el.currentTime = target
+				el.playbackRate = editorState.playbackRate
+				void el.play()
+			}
+		} else if (!el.paused) {
+			el.pause()
+		}
+	}
+}
 
 function playbackTick(): void {
 	if (!editorState.playing) return
 
-	// Sync currentTime from media elements.
-	// Prefer video over audio when both are present.
-	// Audio elements have the audioOffset baked into their currentTime,
+	const now = performance.now()
+	const dt = ((now - lastWallMs) / 1000) * editorState.playbackRate
+	lastWallMs = now
+
+	// Master clock: audio when present (most reliable — plays the whole
+	// timeline). Otherwise an active, playing video. When neither is running
+	// (e.g. before a positive-startTime video begins, with no audio) advance by
+	// wall-clock delta so the timeline keeps moving instead of snapping forward
+	// to the video's startTime. Audio currentTime has the audioOffset baked in,
 	// so we subtract it to recover the canonical project time.
-	const videoSource = editorState.videoElements.values().next().value
 	const audioSource = editorState.audioElements.values().next().value
-	if (videoSource) {
-		const videoPath = editorState.videoElements.entries().next().value![0]
-		const videoStartTime = editorState.videoStartTimes.get(videoPath) ?? 0
-		editorState.currentTime = videoSource.currentTime + videoStartTime
-	} else if (audioSource) {
+	if (audioSource) {
 		const offsetSec = appSettings.audioOffsetMs / 1000
 		editorState.currentTime = audioSource.currentTime - offsetSec
+	} else {
+		let clocked = false
+		for (const [path, el] of editorState.videoElements) {
+			if (!el.paused && !el.ended) {
+				const st = editorState.videoStartTimes.get(path) ?? 0
+				editorState.currentTime = el.currentTime + st
+				clocked = true
+				break
+			}
+		}
+		if (!clocked) editorState.currentTime += dt
 	}
 
 	// Stop at end
@@ -289,12 +367,31 @@ function playbackTick(): void {
 		return
 	}
 
+	// Start/stop video layers as their visible windows are entered/left.
+	syncVideoPlayback()
+
+	// Metronome click track
+	const tempo = editorState.project?.tempo
+	if (appSettings.metronomeEnabled && tempo && tempo.bpm > 0) {
+		metronomeTick({
+			mediaTime: editorState.currentTime,
+			bpm: tempo.bpm,
+			beatsPerMeasure: tempo.beatsPerMeasure,
+			anchor: tempo.anchor,
+			rate: editorState.playbackRate,
+			volume: appSettings.metronomeVolume,
+			audioOffset: appSettings.audioOffsetMs / 1000,
+		})
+	}
+
 	rafId = requestAnimationFrame(playbackTick)
 }
 
 export function startPlayback(): void {
 	if (editorState.playing) return
 	editorState.playing = true
+	resetMetronome()
+	lastWallMs = performance.now()
 
 	const offsetSec = appSettings.audioOffsetMs / 1000
 
@@ -303,15 +400,14 @@ export function startPlayback(): void {
 		el.playbackRate = editorState.playbackRate
 		el.play()
 	}
+	// Position videos to the current project time; syncVideoPlayback (run here
+	// and each tick) starts/stops them based on their visible window.
 	for (const [path, el] of editorState.videoElements) {
-		const videoStartTime = editorState.videoStartTimes.get(path) ?? 0
-		const videoTime = Math.max(0, editorState.currentTime - videoStartTime)
-		el.currentTime = videoTime
+		const st = editorState.videoStartTimes.get(path) ?? 0
+		el.currentTime = Math.max(0, editorState.currentTime - st)
 		el.playbackRate = editorState.playbackRate
-		if (editorState.currentTime >= videoStartTime) {
-			el.play()
-		}
 	}
+	syncVideoPlayback()
 
 	rafId = requestAnimationFrame(playbackTick)
 }
@@ -337,6 +433,7 @@ export function togglePlayback(): void {
 export function seekTo(time: number): void {
 	const clamped = Math.max(0, Math.min(time, editorState.duration || Infinity))
 	editorState.currentTime = clamped
+	resetMetronome()
 
 	const offsetSec = appSettings.audioOffsetMs / 1000
 
@@ -554,6 +651,31 @@ export const textElementEditor = $state<{
 	anchorY: 0,
 })
 
+/** State for the inline countdown editor popup. */
+export const countdownEditor = $state<{
+	/** ID of the countdown being edited, or null if none. */
+	countdownId: string | null
+	/** Anchor position for the popup (viewport coords). */
+	anchorX: number
+	anchorY: number
+}>({
+	countdownId: null,
+	anchorX: 0,
+	anchorY: 0,
+})
+
+export const tempoEditor = $state<{
+	/** Whether the tempo popover is open. */
+	open: boolean
+	/** Anchor position for the popup (viewport coords). */
+	anchorX: number
+	anchorY: number
+}>({
+	open: false,
+	anchorX: 0,
+	anchorY: 0,
+})
+
 export function addTextElement(element: TextElement): void {
 	if (!editorState.project) return
 	editorState.project.textElements.push(element)
@@ -567,6 +689,151 @@ export function removeTextElement(id: string): void {
 		editorState.project.textElements.splice(idx, 1)
 		markDirty()
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Countdowns
+// ---------------------------------------------------------------------------
+
+export function addCountdown(countdown: Countdown): void {
+	if (!editorState.project) return
+	editorState.project.countdowns.push(countdown)
+	markDirty()
+}
+
+/**
+ * Build and add a new countdown at the current playhead.
+ *
+ * Grid: if the project has a tempo set, the new countdown inherits the global
+ * BPM/anchor and gets a one-measure window at the playhead; otherwise it copies
+ * the grid from an existing countdown (or falls back to the default bpm).
+ * Style: copied from the most recent existing countdown when one exists, else
+ * the defaults.
+ */
+export function createCountdownAtPlayhead(): void {
+	const project = editorState.project
+	if (!project) return
+	const now = editorState.currentTime
+	const tempo = project.tempo
+	const tempoSet = tempo.bpm > 0
+	const existing = project.countdowns.at(-1)
+
+	// Style settings: everything except id, grid (anchor/interval), and window.
+	const {
+		x,
+		y,
+		fontFamily,
+		fontWeight,
+		fontStyle,
+		fontSize,
+		color,
+		outlineWidth,
+		outlineColor,
+		opacity,
+		fadeIn,
+		fadeOut,
+	} = existing ?? defaultCountdown
+
+	let anchor: number
+	let bpm: number
+	let start: number
+	let end: number
+
+	if (tempoSet) {
+		bpm = tempo.bpm
+		anchor = tempo.anchor
+		const interval = 60 / bpm
+		// One-measure window: snap to the measure boundary at/before the playhead.
+		const measure = tempo.beatsPerMeasure * interval
+		const m = Math.floor((now - anchor) / measure + 1e-9)
+		start = anchor + m * measure
+		// Pull end back half a beat so exactly beatsPerMeasure numerals land in the
+		// window (a full-measure window would also include the next downbeat).
+		end = start + (tempo.beatsPerMeasure - 0.5) * interval
+	} else if (existing) {
+		bpm = existing.bpm
+		anchor = existing.anchor
+		start = now
+		end = now + 3.5 * (existing.bpm > 0 ? 60 / existing.bpm : 0.5)
+	} else {
+		bpm = defaultCountdown.bpm
+		anchor = now
+		start = now
+		end = now + 3.5 * (60 / defaultCountdown.bpm)
+	}
+
+	addCountdown({
+		id: crypto.randomUUID(),
+		anchor,
+		bpm,
+		start,
+		end,
+		x,
+		y,
+		fontFamily,
+		fontWeight,
+		fontStyle,
+		fontSize,
+		color,
+		outlineWidth,
+		outlineColor,
+		opacity,
+		fadeIn,
+		fadeOut,
+	})
+}
+
+export function removeCountdown(id: string): void {
+	if (!editorState.project) return
+	const idx = editorState.project.countdowns.findIndex((c) => c.id === id)
+	if (idx !== -1) {
+		editorState.project.countdowns.splice(idx, 1)
+		markDirty()
+	}
+}
+
+export function updateCountdown(id: string, patch: Partial<Countdown>): void {
+	if (!editorState.project) return
+	const cd = editorState.project.countdowns.find((c) => c.id === id)
+	if (!cd) return
+	Object.assign(cd, patch)
+	markDirty()
+}
+
+// ---------------------------------------------------------------------------
+// Interlude timing overrides
+// ---------------------------------------------------------------------------
+
+/** Get the manual timing override for an interlude ordinal, if any. */
+export function getInterludeOverride(ordinal: number): InterludeTiming | undefined {
+	return editorState.project?.interludes.find((o) => o.index === ordinal)
+}
+
+/** Pin one edge of an interlude's window (start or end) to an explicit time. */
+export function setInterludeEdge(ordinal: number, edge: 'start' | 'end', value: number): void {
+	const project = editorState.project
+	if (!project) return
+	let override = project.interludes.find((o) => o.index === ordinal)
+	if (!override) {
+		override = { index: ordinal }
+		project.interludes.push(override)
+	}
+	override[edge] = value
+	markDirty()
+}
+
+/** Reset one edge of an interlude's window back to auto. Drops the entry if both edges become auto. */
+export function resetInterludeEdge(ordinal: number, edge: 'start' | 'end'): void {
+	const project = editorState.project
+	if (!project) return
+	const idx = project.interludes.findIndex((o) => o.index === ordinal)
+	if (idx === -1) return
+	const override = project.interludes[idx]
+	override[edge] = undefined
+	if (override.start == null && override.end == null) {
+		project.interludes.splice(idx, 1)
+	}
+	markDirty()
 }
 
 // ---------------------------------------------------------------------------
@@ -590,15 +857,19 @@ export const exportState = $state<{
 	status: ExportStatus
 	progress: ExportProgressMessage | null
 	result: ArrayBuffer | null
+	/** Set when a native render finishes — the file is already on disk. */
+	outputPath: string | null
 	error: string | null
 }>({
 	status: 'idle',
 	progress: null,
 	result: null,
+	outputPath: null,
 	error: null,
 })
 
 let exportWorker: Worker | null = null
+let nativeProgressWs: WebSocket | null = null
 
 export async function startExport(fps: number = 30): Promise<void> {
 	if (!editorState.project || !editorState.projectId) return
@@ -606,6 +877,7 @@ export async function startExport(fps: number = 30): Promise<void> {
 	exportState.status = 'compiling'
 	exportState.progress = null
 	exportState.result = null
+	exportState.outputPath = null
 	exportState.error = null
 
 	try {
@@ -686,9 +958,120 @@ export async function startExport(fps: number = 30): Promise<void> {
 	}
 }
 
+export interface StartNativeExportOptions {
+	fps: number
+	crf: number
+	preset: string
+	encoder: string
+	scale: number
+	/** Output file name; required for headless daemons, used as the dialog default otherwise. */
+	filename: string
+	port?: number
+}
+
+/** Render via a local kary-render daemon instead of the in-browser WASM path. */
+export async function startNativeExport(opts: StartNativeExportOptions): Promise<void> {
+	if (!editorState.project || !editorState.projectId) return
+
+	exportState.status = 'compiling'
+	exportState.progress = null
+	exportState.result = null
+	exportState.outputPath = null
+	exportState.error = null
+
+	try {
+		const { generateExportBundle } = await import('$lib/kary/export/bundle')
+		const { submitNativeRender, openNativeProgress } = await import('$lib/kary/export/nativeClient')
+
+		const program = compile(editorState.project, editorState.duration, opts.fps)
+
+		// Only send media referenced by enabled layers/audio.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const enabledPaths = new Set<string>()
+		for (const layer of editorState.project.layers) {
+			if ('enabled' in layer && !layer.enabled) continue
+			if ('path' in layer && layer.path) enabledPaths.add(layer.path)
+		}
+		for (const entry of editorState.project.audio) {
+			if (entry.enabled) enabledPaths.add(entry.path)
+		}
+
+		const mediaFiles: Record<string, ArrayBuffer> = {}
+		for (const [path, file] of editorState.mediaFiles) {
+			if (enabledPaths.has(path)) {
+				mediaFiles[path] = await file.arrayBuffer()
+			}
+		}
+
+		const zip = await generateExportBundle(program, mediaFiles)
+
+		exportState.status = 'preparing'
+
+		const { jobId } = await submitNativeRender(
+			zip,
+			{
+				fps: opts.fps,
+				crf: opts.crf,
+				preset: opts.preset,
+				encoder: opts.encoder,
+				scale: opts.scale,
+			},
+			opts.filename,
+			opts.port,
+		)
+
+		exportState.status = 'rendering'
+
+		nativeProgressWs = openNativeProgress(
+			jobId,
+			{
+				onProgress: (msg) => {
+					exportState.progress = msg
+					if (msg.phase === 'preparing') exportState.status = 'preparing'
+					else if (msg.phase === 'encoding') exportState.status = 'encoding'
+					else exportState.status = 'rendering'
+				},
+				onComplete: (outputPath) => {
+					exportState.status = 'done'
+					exportState.outputPath = outputPath
+					cleanupNativeProgress()
+				},
+				onError: (message) => {
+					exportState.status = 'error'
+					exportState.error = message
+					cleanupNativeProgress()
+				},
+				onCancelled: () => {
+					exportState.status = 'cancelled'
+					cleanupNativeProgress()
+				},
+			},
+			opts.port,
+		)
+	} catch (err) {
+		exportState.status = 'error'
+		exportState.error = String(err)
+		cleanupNativeProgress()
+	}
+}
+
 export function cancelExport(): void {
 	if (exportWorker) {
 		exportWorker.postMessage({ type: 'cancel' })
+	}
+	// Closing the progress socket signals the daemon to cancel.
+	if (nativeProgressWs) {
+		exportState.status = 'cancelled'
+		cleanupNativeProgress()
+	}
+}
+
+function cleanupNativeProgress(): void {
+	if (nativeProgressWs) {
+		nativeProgressWs.onmessage = null
+		nativeProgressWs.onerror = null
+		nativeProgressWs.close()
+		nativeProgressWs = null
 	}
 }
 
@@ -715,6 +1098,7 @@ export function resetExportState(): void {
 	exportState.status = 'idle'
 	exportState.progress = null
 	exportState.result = null
+	exportState.outputPath = null
 	exportState.error = null
 }
 

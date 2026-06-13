@@ -13,6 +13,8 @@ export const karyDarkTheme: monaco.editor.IStandaloneThemeData = {
 		// Lyrics text
 		{ token: 'text.lyric', foreground: 'e4e4e7' }, // zinc-200
 		{ token: 'text.blank', foreground: '71717a' }, // zinc-500
+		{ token: 'text.subline', foreground: '94a3b8', fontStyle: 'italic' }, // slate-400
+		{ token: 'white.indent.subline', foreground: '52525b' }, // zinc-600
 
 		// Comments
 		{ token: 'comment', foreground: '71717a', fontStyle: 'italic' }, // zinc-500

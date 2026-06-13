@@ -172,12 +172,13 @@
 		clearLastOpenedProject()
 		await goto(resolve('/?home' as '/'))
 	}
-
-	async function handleGoHome() {
-		await flushSave()
-		await goto(resolve('/?home' as '/'))
-	}
 </script>
+
+<svelte:head>
+	<title>
+		{import.meta.env.DEV && '[dev] '}{editorState?.project?.metadata.title ?? 'Editor'} - kary
+	</title>
+</svelte:head>
 
 <!-- Block text selection while dragging -->
 {#if draggingH || draggingV || draggingP}
@@ -235,21 +236,11 @@
 							class="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm text-zinc-300 transition-colors hover:bg-zinc-700"
 							onclick={() => {
 								menuOpen = false
-								handleGoHome()
+								handleCloseProject()
 							}}
 						>
 							<HouseIcon class="size-4" />
 							Home
-						</button>
-						<button
-							class="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm text-zinc-300 transition-colors hover:bg-zinc-700"
-							onclick={() => {
-								menuOpen = false
-								handleCloseProject()
-							}}
-						>
-							<XIcon class="size-4" />
-							Close project
 						</button>
 					</div>
 				{/if}

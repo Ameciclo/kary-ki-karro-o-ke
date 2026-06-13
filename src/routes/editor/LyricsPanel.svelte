@@ -1,12 +1,9 @@
 <script lang="ts">
 	import MonacoEditor from '$lib/components/MonacoEditor.svelte'
-	import { editorState, markDirty, layoutIssues } from './state.svelte'
+	import { editorState, layoutIssues, updateLyrics } from './state.svelte'
 
 	function handleChange(value: string) {
-		if (editorState.project) {
-			editorState.project.lyrics = value
-			markDirty()
-		}
+		updateLyrics(value)
 	}
 </script>
 

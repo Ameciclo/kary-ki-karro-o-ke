@@ -1,13 +1,27 @@
 [package]
 name = "kary-render"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
+
+[lib]
+name = "kary_render"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kary-render"
+path = "src/main.rs"
+
+[features]
+default = ["save-dialog"]
+# Native OS save dialog (rfd). Disable for the static musl build, which has no
+# GTK/zenity to link against — that binary is headless-only and needs --out-dir.
+save-dialog = ["dep:rfd"]
 
 [dependencies]
 # 2D rendering
 tiny-skia = "0.12"
 # Font loading + text shaping/layout
-cosmic-text = "0.18"
+cosmic-text = "0.19"
 # Serialization (ISA types)
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -27,3 +41,15 @@ csscolorparser = { version = "0.8", features = ["serde"] }
 anyhow = "1"
 # Data parallelism
 rayon = "1.10"
+unicode-script = "0.5.8"
+# Daemon: async runtime, HTTP+WS server, CORS/header middleware
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+axum = { version = "0.8", features = ["ws"] }
+tower-http = { version = "0.6", features = ["cors", "set-header"] }
+# Job ids + temp bundle staging
+uuid = { version = "1", features = ["v4"] }
+tempfile = "3"
+# systemd socket activation (inherit the listening fd)
+listenfd = "1"
+# Native save dialog (optional; see [features].save-dialog)
+rfd = { version = "0.17.2", optional = true }

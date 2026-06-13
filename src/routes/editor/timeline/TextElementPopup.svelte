@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { TextElement } from '$lib/kary/kary'
+	import EditorPopover from '$lib/components/EditorPopover.svelte'
 	import { editorState, textElementEditor, markDirty, removeTextElement } from '../state.svelte'
 
 	const element: TextElement | undefined = $derived(
@@ -12,12 +13,6 @@
 		textElementEditor.elementId = null
 	}
 
-	function handleKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			close()
-		}
-	}
-
 	function handleDelete() {
 		if (element) {
 			removeTextElement(element.id)
@@ -26,18 +21,12 @@
 	}
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
 {#if visible && element}
-	<!-- Backdrop -->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div class="fixed inset-0 z-40" onmousedown={close}></div>
-
-	<!-- Popup -->
-	<div
-		class="fixed z-50 max-h-[80vh] w-80 overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-xl"
-		style="left: {textElementEditor.anchorX}px; bottom: {window.innerHeight -
-			textElementEditor.anchorY}px;"
+	<EditorPopover
+		open={visible}
+		anchorX={textElementEditor.anchorX}
+		anchorY={textElementEditor.anchorY}
+		onClose={close}
 	>
 		<div class="space-y-4">
 			<!-- Content -->
@@ -147,7 +136,19 @@
 						oninput={markDirty}
 					/>
 				</label>
-				<div class="grid grid-cols-2 gap-2">
+				<div class="grid grid-cols-3 gap-2">
+					<label class="block">
+						<span class="text-xs text-zinc-400">Style</span>
+						<select
+							class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+							bind:value={element.fontStyle}
+							onchange={markDirty}
+						>
+							<option value="normal">Normal</option>
+							<option value="italic">Italic</option>
+							<option value="oblique">Oblique</option>
+						</select>
+					</label>
 					<label class="block">
 						<span class="text-xs text-zinc-400">Weight</span>
 						<input
@@ -232,5 +233,5 @@
 				Delete Element
 			</button>
 		</div>
-	</div>
+	</EditorPopover>
 {/if}
