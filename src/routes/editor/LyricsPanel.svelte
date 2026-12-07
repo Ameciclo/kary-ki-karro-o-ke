@@ -20,32 +20,66 @@
 	const showPar = $derived(parodyMode && showParody)
 	const active = $derived(editorState.project?.activeLyrics ?? 'original')
 
-	function lyricLines(text: string): string[] {
-		return parseLyrics(text)
-			.nodes.filter((n) => n.type === 'lyric')
-			.map((n) => (n.type === 'lyric' ? n.text : ''))
-	}
-
-	const originalLines = $derived(editorState.project ? lyricLines(editorState.project.lyrics) : [])
+	const originalLines = $derived(
+		editorState.project
+			? parseLyrics(editorState.project.lyrics)
+					.nodes.filter((n) => n.type === 'lyric')
+					.map((n) => (n.type === 'lyric' ? n.text : ''))
+			: [],
+	)
 	const parodyLines = $derived(
-		editorState.project ? lyricLines(editorState.project.parodyLyrics) : [],
+		editorState.project
+			? parseLyrics(editorState.project.parodyLyrics)
+					.nodes.filter((n) => n.type === 'lyric')
+					.map((n) => (n.type === 'lyric' ? n.text : ''))
+			: [],
 	)
 
-	const diagnostics = $derived.by(() => {
-		const n = Math.max(originalLines.length, parodyLines.length)
-		const rows: { i: number; o: string; p: string; so: number; sp: number; delta: number }[] = []
-		for (let i = 0; i < n; i++) {
-			const o = originalLines[i] ?? ''
-			const p = parodyLines[i] ?? ''
-			const so = o ? countLineSyllables(o) : 0
-			const sp = p ? countLineSyllables(p) : 0
-			rows.push({ i: i + 1, o, p, so, sp, delta: sp - so })
-		}
-		return rows
-	})
+	const totalOrig = $derived(
+		originalLines.reduce((a, line) => a + (line ? countLineSyllables(line) : 0), 0),
+	)
+	const totalParody = $derived(
+		parodyLines.reduce((a, line) => a + (line ? countLineSyllables(line) : 0), 0),
+	)
+	const deltaTotal = $derived(totalParody - totalOrig)
+	const sameLineCount = $derived(originalLines.length === parodyLines.length)
 
-	const totalOrig = $derived(diagnostics.reduce((a, r) => a + r.so, 0))
-	const totalParody = $derived(diagnostics.reduce((a, r) => a + r.sp, 0))
+	/**
+	 * Per-line syllable delta, drawn in the parody editor's gutter next to the
+	 * line number — replaces the old bottom diagnostics table.
+	 */
+	const parodyDeltaAnnotations = $derived.by(() => {
+		if (!showPar) return undefined
+		const annotations = new Map<number, string>()
+
+		const doc = editorState.project ? parseLyrics(editorState.project.parodyLyrics) : null
+		if (!doc) return annotations
+
+		let lyricIndex = 0
+		for (const node of doc.nodes) {
+			if (node.type !== 'lyric') continue
+			lyricIndex++
+
+			const original = originalLines[lyricIndex - 1] ?? ''
+			const parody = node.text
+			if (!parody && !original) continue
+
+			if (!original) {
+				if (parody) annotations.set(node.range.start.line, ` +${countLineSyllables(parody)}`)
+				continue
+			}
+			if (!parody) {
+				annotations.set(node.range.start.line, ` -${countLineSyllables(original)}`)
+				continue
+			}
+
+			const delta = countLineSyllables(parody) - countLineSyllables(original)
+			if (delta !== 0) {
+				annotations.set(node.range.start.line, ` ${delta > 0 ? '+' : '-'}${Math.abs(delta)}`)
+			}
+		}
+		return annotations
+	})
 
 	function copyOriginalToParody() {
 		if (!editorState.project) return
@@ -90,6 +124,30 @@
 					Copiar original → paródia
 				</button>
 			</div>
+
+			<!-- Unified summary (replaces the old per-line table) -->
+			<div
+				class="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-zinc-800 px-3 py-1.5 text-[11px]
+					{sameLineCount && deltaTotal === 0 ? 'text-zinc-500' : 'text-amber-300'}"
+				title="Heurística local (pt-BR): conta grupos de vogais por palavra. É só estimativa textual para ajudar no encaixe — não mede áudio nem define timing. Na coluna da paródia, o número depois da linha mostra o delta de sílabas daquela linha (+ mais, - menos)."
+			>
+				<span class="font-medium"
+					>{sameLineCount
+						? `${originalLines.length} linhas`
+						: `linhas: ${originalLines.length} → ${parodyLines.length}`}</span
+				>
+				<span class="text-zinc-600">·</span>
+				<span>{totalOrig} → {totalParody} sílabas (est.)</span>
+				<span class="text-zinc-600">·</span>
+				<span class="font-medium">Δ {deltaTotal >= 0 ? '+' : '-'}{Math.abs(deltaTotal)}</span>
+				{#if !sameLineCount}
+					<span class="text-red-300">linhas divergentes</span>
+				{:else if deltaTotal !== 0}
+					<span>— ajuste as linhas com delta maior</span>
+				{:else}
+					<span>encaixe equilibrado</span>
+				{/if}
+			</div>
 		{:else if editorState.project.parodyLyrics.trim()}
 			<div
 				class="flex flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-1.5 text-xs text-zinc-500"
@@ -115,13 +173,10 @@
 						? 'border-r border-zinc-800'
 						: ''}"
 				>
-					<div class="flex items-center justify-between px-3 py-1.5 text-xs">
+					<div class="flex items-center px-3 py-1.5 text-xs">
 						<span class="font-medium {parodyMode ? 'text-zinc-300' : 'text-zinc-200'}">
 							{parodyMode ? 'Letra original' : 'Letra'}
 						</span>
-						<span class="text-zinc-500"
-							>{originalLines.length} linhas · {totalOrig} sílabas (estim.)</span
-						>
 					</div>
 					<div class="min-h-0 flex-1">
 						<MonacoEditor
@@ -140,10 +195,12 @@
 			{/if}
 			{#if showPar}
 				<div class="flex min-h-0 min-w-0 flex-col">
-					<div class="flex items-center justify-between px-3 py-1.5 text-xs">
+					<div class="flex items-center px-3 py-1.5 text-xs">
 						<span class="font-medium text-pink-300">Paródia</span>
-						<span class="text-zinc-500"
-							>{parodyLines.length} linhas · {totalParody} sílabas (estim.)</span
+						<span
+							class="ml-auto text-[10px] text-zinc-500"
+							title="Delta de sílabas por linha em relação à original (estimativa textual)"
+							>Δ por linha no gutter</span
 						>
 					</div>
 					<div class="min-h-0 flex-1">
@@ -153,6 +210,7 @@
 							lyricsLineNumbers
 							overlay={editorState.project.overlay}
 							layoutIssues={active === 'parody' ? layoutIssues.list : []}
+							lineAnnotations={parodyDeltaAnnotations}
 							onTopLineChange={(l) => {
 								if (syncScroll) topLine = l
 							}}
@@ -167,61 +225,6 @@
 				</div>
 			{/if}
 		</div>
-
-		{#if parodyMode}
-			<div class="max-h-44 overflow-auto">
-				<div
-					class="sticky top-0 flex items-center justify-between gap-3 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-400"
-				>
-					<span
-						title="Heurística local (pt-BR): conta grupos de vogais por palavra, com ajuste simples de ditongo/hiato (ex.: vogais fortes separadas, í/ú acentuado forma hiato). É só estimativa textual para ajudar no encaixe — não mede áudio nem define timing."
-						>Diagnóstico por linha (estimativa textual de sílabas, pt-BR) — não é tempo/sincronia</span
-					>
-					<span class:!text-amber-300={originalLines.length !== parodyLines.length}>
-						{originalLines.length === parodyLines.length
-							? 'Mesma quantidade de linhas'
-							: `Linhas: original ${originalLines.length} / paródia ${parodyLines.length}`}
-					</span>
-				</div>
-				<table class="w-full text-xs">
-					<thead class="text-zinc-500">
-						<tr class="border-b border-zinc-800">
-							<th class="px-2 py-1 text-left font-normal">#</th>
-							<th class="px-2 py-1 text-left font-normal">Original</th>
-							<th class="px-2 py-1 text-right font-normal">Síl.</th>
-							<th class="px-2 py-1 text-left font-normal">Paródia</th>
-							<th class="px-2 py-1 text-right font-normal">Síl.</th>
-							<th class="px-2 py-1 text-right font-normal">Δ</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each diagnostics as row (row.i)}
-							<tr class="border-b border-zinc-900 text-zinc-300">
-								<td class="px-2 py-1 text-zinc-500">{row.i}</td>
-								<td class="max-w-[18rem] truncate px-2 py-1" title={row.o}>{row.o || '—'}</td>
-								<td class="px-2 py-1 text-right text-zinc-400">{row.o ? row.so : ''}</td>
-								<td class="max-w-[18rem] truncate px-2 py-1" title={row.p}>{row.p || '—'}</td>
-								<td class="px-2 py-1 text-right text-zinc-400">{row.p ? row.sp : ''}</td>
-								<td
-									class="px-2 py-1 text-right {row.o && row.p && row.delta !== 0
-										? 'text-amber-300'
-										: 'text-zinc-500'}"
-								>
-									{row.o && row.p ? (row.delta > 0 ? `+${row.delta}` : `${row.delta}`) : ''}
-								</td>
-							</tr>
-						{/each}
-						{#if diagnostics.length === 0}
-							<tr
-								><td class="px-3 py-3 text-zinc-500" colspan="6"
-									>Nenhuma linha de letra ainda. Escreva a letra original e/ou a paródia acima.</td
-								></tr
-							>
-						{/if}
-					</tbody>
-				</table>
-			</div>
-		{/if}
 	{:else}
 		<p class="p-4 text-zinc-500">Nenhum projeto carregado.</p>
 	{/if}

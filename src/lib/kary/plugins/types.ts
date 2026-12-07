@@ -44,7 +44,7 @@ export interface MonoAudioData {
 
 export type PluginResult =
 	| { kind: 'message'; message: string; tone?: PluginTone }
-	| { kind: 'options'; title: string; options: PluginOption[] }
+	| { kind: 'options'; title: string; options: PluginOption[]; hint?: string }
 
 export interface PluginContext {
 	project: Project

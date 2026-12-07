@@ -164,6 +164,13 @@
 										</div>{/if}
 								</button>
 							{/each}
+							{#if pendingOptions.result.hint}
+								<p
+									class="mt-3 rounded border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-[11px] leading-relaxed text-zinc-400"
+								>
+									{pendingOptions.result.hint}
+								</p>
+							{/if}
 						</div>
 					</div>
 				{:else}

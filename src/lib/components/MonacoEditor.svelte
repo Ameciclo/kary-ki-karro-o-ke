@@ -20,13 +20,24 @@
 		overlay?: { lines: number; batch: number }
 		/** Layout issues from the renderer, pushed as Monaco diagnostics. */
 		layoutIssues?: LayoutIssue[]
+		/** Extra gutter text per *Monaco* line (e.g. syllable deltas), shown after the line number. */
+		lineAnnotations?: Map<number, string>
 		/** Called when the visible top line changes (for scroll sync). */
 		onTopLineChange?: (line: number) => void
 		/** When set, reveal this line at top (for scroll sync). */
 		revealTopLine?: number
 	}
 
-	let { value, onchange, lyricsLineNumbers = false, overlay, layoutIssues, onTopLineChange, revealTopLine }: Props = $props()
+	let {
+		value,
+		onchange,
+		lyricsLineNumbers = false,
+		overlay,
+		layoutIssues,
+		lineAnnotations,
+		onTopLineChange,
+		revealTopLine,
+	}: Props = $props()
 
 	let container: HTMLDivElement
 	let editor: monaco.editor.IStandaloneCodeEditor | undefined
@@ -34,14 +45,23 @@
 
 	function getLineNumberOptions(
 		source: string,
+		annotations?: Map<number, string>,
 	): Pick<
 		monaco.editor.IStandaloneEditorConstructionOptions,
 		'lineNumbers' | 'lineNumbersMinChars'
 	> {
+		const annotationChars = Math.max(
+			0,
+			...[...(annotations?.values() ?? [])].map((text) => text.length),
+		)
+
 		if (!lyricsLineNumbers) {
 			return {
-				lineNumbers: 'on',
-				lineNumbersMinChars: 3,
+				lineNumbers: (lineNumber) =>
+					annotations?.get(lineNumber)
+						? `${lineNumber}${annotations.get(lineNumber)}`
+						: String(lineNumber),
+				lineNumbersMinChars: 3 + annotationChars,
 			}
 		}
 
@@ -53,14 +73,18 @@
 		)
 
 		return {
-			lineNumbers: (lineNumber) => labels.get(lineNumber) ?? '',
-			lineNumbersMinChars: maxDigits + 2,
+			lineNumbers: (lineNumber) => {
+				const label = labels.get(lineNumber) ?? ''
+				const annotation = annotations?.get(lineNumber)
+				return annotation ? `${label}${annotation}` : label
+			},
+			lineNumbersMinChars: maxDigits + 2 + annotationChars,
 		}
 	}
 
 	function updateLineNumbers(source: string) {
 		if (!editor) return
-		editor.updateOptions(getLineNumberOptions(source))
+		editor.updateOptions(getLineNumberOptions(source, lineAnnotations))
 	}
 
 	// -- Web worker setup (must run before any editor is created) ---------------
@@ -103,7 +127,7 @@
 				ambiguousCharacters: false,
 			},
 			'semanticHighlighting.enabled': true,
-			...getLineNumberOptions(value),
+			...getLineNumberOptions(value, lineAnnotations),
 		})
 
 		// Initial diagnostics
@@ -150,6 +174,13 @@
 
 	$effect(() => {
 		if (!editor) return
+		updateLineNumbers(editor.getValue())
+	})
+
+	// Refresh gutter annotations when the caller recomputes them
+	$effect(() => {
+		if (!editor) return
+		void lineAnnotations
 		updateLineNumbers(editor.getValue())
 	})
 

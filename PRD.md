@@ -255,6 +255,8 @@ As ferramentas de paródia ficam atrás de um **Modo paródia** (persistido em `
 
 LRC importado normalmente traz apenas tempos de início. A ferramenta **Preencher fins** (aba Sincronia) dá a cada linha sem fim explícito um fim derivado do início da próxima linha (ou da duração da mídia, para a última), ignorando inícios sobrepostos para não gerar durações nulas; é uma única entrada do desfazer/refazer. Forced-alignment (Stable-ts/CTC) permanece planejado como plugin posterior (fase 4).
 
+O diagnóstico por linha do modo paródia vive **dentro do editor de letras**: o gutter da coluna da paródia mostra, ao lado do número da linha, o delta de sílabas em relação à original (`+2`, `-1`; linhas equilibradas ficam limpas), e uma única barra de resumo acima dos editores concentra totais de linhas, sílabas e o delta geral — sem tabela duplicada.
+
 ### Modelo conceitual de dados
 
 | Entidade        | Campos mínimos                                                                                                                                                                |
