@@ -68,7 +68,12 @@ export interface PluginContext {
 	/** Run a service job to completion on the project's active audio. */
 	runService(
 		service: string,
-		options?: { model?: string; params?: Record<string, string | number | boolean> },
+		options?: {
+			model?: string
+			params?: Record<string, string | number | boolean>
+			/** Skip sending the project's audio file (URL/source-based services). */
+			noAudio?: boolean
+		},
 	): Promise<JobInfo>
 	/** Download a job result file and import it as a new audio track. */
 	importJobAudio(
@@ -77,6 +82,8 @@ export interface PluginContext {
 		fileName: string,
 		trackName?: string,
 	): Promise<boolean>
+	/** Import an audio File (already in memory) as a new project track. */
+	importAudioFile(file: File, trackName?: string): Promise<boolean>
 	/** Offer a text file to the browser as a download (export plugins). */
 	downloadText(filename: string, content: string, mime?: string): void
 	notify(message: string, tone?: PluginTone): void

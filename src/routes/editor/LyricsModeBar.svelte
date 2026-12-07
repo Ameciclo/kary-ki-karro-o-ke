@@ -35,8 +35,8 @@
 					<button
 						class="cursor-pointer px-2 py-1 transition-colors
 							{active === 'original'
-							? 'bg-zinc-700 text-white'
-							: 'bg-zinc-900/40 text-zinc-400 hover:text-zinc-200'}"
+								? 'bg-sky-700 text-white'
+								: 'bg-zinc-900/40 text-zinc-400 hover:text-sky-200'}"
 						onclick={() => setActiveLyrics('original')}
 					>
 						Original

@@ -33,7 +33,13 @@ done
 command -v docker >/dev/null || { echo "✗ Docker não encontrado. Instale em https://docs.docker.com/get-docker/ e rode de novo."; exit 1; }
 docker compose version >/dev/null 2>&1 || { echo "✗ docker compose não disponível (Docker recente tem junto)."; exit 1; }
 
-[[ -n "$TOKEN" ]] || TOKEN="$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+# Reaproveita o token de uma instalação anterior, se existir.
+if [[ -f "$DEST/.env" ]] && grep -q "^KIKARRO_TOKEN=" "$DEST/.env"; then
+  TOKEN="$(grep '^KIKARRO_TOKEN=' "$DEST/.env" | cut -d= -f2-)"
+  echo "→ reutilizando token da instalação anterior"
+else
+  [[ -n "$TOKEN" ]] || TOKEN="$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+fi
 
 mkdir -p "$DEST/app"
 echo "→ gerando $DEST/ ..."
@@ -55,6 +61,7 @@ resultados reaproveitados por hash; uploads removidos após o processamento.
 Serviços pesados são importados com preguiça: o que não está instalado
 aparece como indisponível em /capabilities.
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -113,13 +120,25 @@ class JobCancelled(Exception):
 
 
 ProgressFn = Callable[[float, str], None]
-ServiceFn = Callable[[Path, str, dict, Path, ProgressFn], list]
+ServiceFn = Callable[[Optional[Path], str, dict, Path, ProgressFn], list]
 
 SERVICES: dict[str, dict[str, Any]] = {}
 
 
-def register_service(service_id: str, label: str, models: list[dict], fn: ServiceFn) -> None:
-    SERVICES[service_id] = {"id": service_id, "label": label, "models": models, "run": fn}
+def register_service(
+    service_id: str,
+    label: str,
+    models: list,
+    fn: ServiceFn,
+    needs_file: bool = True,
+) -> None:
+    SERVICES[service_id] = {
+        "id": service_id,
+        "label": label,
+        "models": models,
+        "run": fn,
+        "needsFile": needs_file,
+    }
 
 
 # --- Separação vocal (UVR via python-audio-separator) ----------------------
@@ -289,6 +308,52 @@ register_service(
 )
 
 
+# --- Baixar música/áudio de URL (yt-dlp) --------------------------------------
+
+def run_download(input_path: Optional[Path], model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+    import subprocess
+
+    import yt_dlp
+
+    url = str(params.get("url", "")).strip()
+    if not url.startswith(("http://", "https://")):
+        raise RuntimeError("params.url deve começar com http:// ou https://")
+
+    progress(0.08, "baixando")
+    ydl_opts = {
+        "format": "bestaudio/best",
+        "outtmpl": str(out / "baixa.%(ext)s"),
+        "noplaylist": True,
+        "quiet": True,
+    }
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.extract_info(url, download=True)
+
+    sources = sorted(out.glob("baixa.*"))
+    if not sources:
+        raise RuntimeError("o downloader não gerou arquivo — URL suportada?")
+
+    progress(0.85, "convertendo para WAV")
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(sources[0]), str(out / "audio.wav")],
+        check=True,
+        capture_output=True,
+    )
+    for p in sources:
+        p.unlink()
+    progress(0.95, "finalizando")
+    return ["audio.wav"]
+
+
+register_service(
+    "download",
+    "Baixar música/áudio de URL (yt-dlp)",
+    [],
+    run_download,
+    needs_file=False,
+)
+
+
 # ---------------------------------------------------------------------------
 # Fila de trabalhos
 # ---------------------------------------------------------------------------
@@ -321,8 +386,6 @@ def result_dir(key: str) -> Path:
 def result_key(file_hash: str, service: str, model: Optional[str], params: dict) -> str:
     canonical = json.dumps({k: params[k] for k in sorted(params)}, ensure_ascii=False)
     raw = f"{file_hash}|{service}|{model or ''}|{canonical}"
-    import hashlib
-
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
@@ -430,11 +493,12 @@ async def create_job(
     model: Optional[str] = Form(None),
     params: Optional[str] = Form(None),
     hash: Optional[str] = Form(None),  # noqa: A002 — nome do campo no contrato
-    file: UploadFile = File(...),
+    file: Optional[UploadFile] = File(None),
 ) -> dict:
     require_token(authorization)
     if service not in SERVICES:
         raise HTTPException(status_code=400, detail=f"Serviço desconhecido: {service}")
+    spec = SERVICES[service]
 
     parsed: dict = {}
     if params:
@@ -445,17 +509,29 @@ async def create_job(
         except ValueError:
             raise HTTPException(status_code=400, detail="params precisa ser um objeto JSON")
 
-    ext = Path(file.filename or "audio").suffix or ".bin"
-    upload_path = UPLOAD / f"{uuid.uuid4()}{ext}"
-    with upload_path.open("wb") as out:
-        shutil.copyfileobj(file.file, out)
+    upload_path: Optional[Path] = None
+    if file is not None and file.filename:
+        if spec["needsFile"] is False:
+            raise HTTPException(status_code=400, detail=f"{service} não recebe arquivo; use params")
+        ext = Path(file.filename).suffix or ".bin"
+        upload_path = UPLOAD / f"{uuid.uuid4()}{ext}"
+        with upload_path.open("wb") as out:
+            shutil.copyfileobj(file.file, out)
+        file_hash = hash or hashlib.sha256(upload_path.read_bytes()).hexdigest()
+    else:
+        # Trabalhos por URL/fonte: a chave de reuso vem dos parâmetros.
+        if spec["needsFile"]:
+            raise HTTPException(status_code=400, detail=f"{service} exige um arquivo de áudio")
+        canonical = json.dumps(
+            {"service": service, "model": model or "", "params": parsed},
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        file_hash = hash or hashlib.sha256(canonical.encode()).hexdigest()
 
-    import hashlib
-
-    file_hash = hash or hashlib.sha256(upload_path.read_bytes()).hexdigest()
     key = result_key(file_hash, service, model, parsed)
 
-    # Reuso: mesmo áudio + serviço + modelo + params → resposta imediata.
+    # Reuso: mesmo áudio (ou mesma URL) + serviço + modelo + params → resposta imediata.
     cached = result_dir(key)
     if (cached / "_meta.json").exists():
         files = json.loads((cached / "_meta.json").read_text())["files"]
@@ -475,7 +551,8 @@ async def create_job(
         }
         with _jobs_lock:
             _jobs[job["id"]] = job
-        upload_path.unlink(missing_ok=True)
+        if upload_path is not None:
+            upload_path.unlink(missing_ok=True)
         return {"jobId": job["id"], "reused": True}
 
     job = {
@@ -560,16 +637,20 @@ python-multipart>=0.0.9
 audio-separator>=0.48
 stable-ts>=2.19
 faster-whisper>=1.0
+yt-dlp>=2025.1.1
 EOF
 
 cat > "$DEST/Dockerfile" <<'EOF'
 FROM python:3.11-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg \
+ && apt-get install -y --no-install-recommends ffmpeg build-essential \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# torch CPU primeiro: evita puxar a stack CUDA (~2,5GB) em máquinas sem GPU.
+RUN pip install --no-cache-dir torch torchaudio torchvision \
+      --index-url https://download.pytorch.org/whl/cpu \
+ && pip install --no-cache-dir -r requirements.txt
 COPY app/ /app
 ENV KIKARRO_MODELS_DIR=/models KIKARRO_DATA_DIR=/data
 VOLUME ["/models", "/data"]
