@@ -24,6 +24,7 @@
 	import LyricsPanel from './LyricsPanel.svelte'
 	import MediaPanel from './MediaPanel.svelte'
 	import TimingPanel from './TimingPanel.svelte'
+	import PluginsPanel from './PluginsPanel.svelte'
 	import SettingsPanel from './SettingsPanel.svelte'
 	import Preview from './Preview.svelte'
 	import ProblemsPanel from './ProblemsPanel.svelte'
@@ -280,6 +281,7 @@
 				{ id: 'lyrics', pt: 'Letra', en: 'Lyrics' },
 				{ id: 'media', pt: 'Mídia', en: 'Media' },
 				{ id: 'timing', pt: 'Sincronia', en: 'Timing' },
+				{ id: 'plugins', pt: 'Plugins', en: 'Plugins' },
 				{ id: 'settings', pt: 'Config.', en: 'Settings' },
 			] as tab (tab.id)}
 				<button
@@ -298,6 +300,8 @@
 				<MediaPanel />
 			{:else if editorState.activeTab === 'timing'}
 				<TimingPanel />
+			{:else if editorState.activeTab === 'plugins'}
+				<PluginsPanel />
 			{:else}
 				<SettingsPanel />
 			{/if}

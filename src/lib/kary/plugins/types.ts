@@ -1,0 +1,68 @@
+/**
+ * Minimal plugin host contracts for Kary.
+ *
+ * Plugins are local-first: they only receive a project snapshot and a small set
+ * of editor actions. Heavy engines (separation, transcription, remote services)
+ * can be added later as new plugins without changing the UI contract.
+ */
+
+import type { ActiveLyrics, LineTiming, Project } from '$lib/kary/kary'
+
+export type PluginCategory = 'lyrics' | 'audio' | 'processing' | 'visual'
+
+export type PluginValue = string | number | boolean
+
+export interface PluginField {
+	key: string
+	label: string
+	type: 'text' | 'number'
+	placeholder?: string
+	defaultValue?: PluginValue
+	required?: boolean
+}
+
+export interface PluginOption {
+	id: string
+	title: string
+	subtitle?: string
+	detail?: string
+	/** Serializable payload kept by the host and returned to `choose()`. */
+	data: unknown
+}
+
+export type PluginTone = 'info' | 'success' | 'error'
+
+export type PluginResult =
+	| { kind: 'message'; message: string; tone?: PluginTone }
+	| { kind: 'options'; title: string; options: PluginOption[] }
+
+export interface PluginContext {
+	project: Project
+	activeLyrics: ActiveLyrics
+	/** Current media duration in seconds, when known. */
+	durationSeconds?: number
+	/** Replace a lyrics version; when timings are supplied they replace the old ones. */
+	applyLyrics(which: ActiveLyrics, text: string, timings?: LineTiming[], source?: string): void
+	setActiveLyrics(which: ActiveLyrics): void
+	notify(message: string, tone?: PluginTone): void
+}
+
+export interface KaryPlugin {
+	id: string
+	name: string
+	description: string
+	category: PluginCategory
+	version: string
+	/** Fields rendered by the generic plugin panel. Dynamic so defaults can use the project. */
+	fields?: (ctx: PluginContext) => PluginField[]
+	/** File-based plugins get a file input instead of fields. */
+	fileInput?: { accept: string; label: string }
+	/** Run the plugin. Return options to show a pick-list, or a message to finish. */
+	run(
+		params: Record<string, PluginValue>,
+		ctx: PluginContext,
+		file?: File,
+	): PluginResult | Promise<PluginResult>
+	/** Called when the user picks one of the options returned by `run()`. */
+	choose?(option: PluginOption, ctx: PluginContext): PluginResult | Promise<PluginResult>
+}

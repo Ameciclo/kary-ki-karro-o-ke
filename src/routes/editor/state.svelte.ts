@@ -1,5 +1,6 @@
 import { browser } from '$app/environment'
 import type { LayoutIssue } from '$lib/kary/layout-issues'
+import type { PluginContext, PluginResult } from '$lib/kary/plugins/types'
 import type {
 	AudioEntry,
 	BackgroundLayer,
@@ -33,7 +34,7 @@ import toast from 'svelte-french-toast'
 export const editorState = $state<{
 	projectId: string | null
 	project: Project | null
-	activeTab: 'lyrics' | 'media' | 'timing' | 'settings'
+	activeTab: 'lyrics' | 'media' | 'timing' | 'plugins' | 'settings'
 	playing: boolean
 	playbackRate: number
 	currentTime: number
@@ -208,12 +209,16 @@ export function setActiveLyrics(which: 'original' | 'parody'): void {
 }
 
 /** Edit a specific lyrics version (used by side-by-side editor). */
-export function updateLyricsVersion(which: 'original' | 'parody', newText: string): void {
+export function updateLyricsVersion(
+	which: 'original' | 'parody',
+	newText: string,
+	options: { undo?: boolean } = {},
+): void {
 	const project = editorState.project
 	if (!project) return
 	const current = which === 'parody' ? project.parodyLyrics : project.lyrics
 	if (current === newText) return
-	pushUndo('typing')
+	if (options.undo !== false) pushUndo('typing')
 	// Only remap timings when editing the active (timed) version.
 	if (project.activeLyrics === which) {
 		const oldNodes = parseLyrics(current).nodes
@@ -231,6 +236,74 @@ export function updateLyricsVersion(which: 'original' | 'parody', newText: strin
 	if (which === 'parody') project.parodyLyrics = newText
 	else project.lyrics = newText
 	markDirty()
+}
+
+// ---------------------------------------------------------------------------
+// Plugins
+// ---------------------------------------------------------------------------
+
+/** Build the context handed to plugins. Reads reactive state so field defaults stay current. */
+export function createPluginContext(): PluginContext | null {
+	const project = editorState.project
+	if (!project) return null
+
+	return {
+		project,
+		activeLyrics: project.activeLyrics,
+		durationSeconds: editorState.duration || undefined,
+		applyLyrics(which, text, timings, source) {
+			const target = editorState.project
+			if (!target) return
+			const current = which === 'parody' ? target.parodyLyrics : target.lyrics
+			const textChanged = current !== text
+			const timingChanged = !!timings
+			if (!textChanged && !timingChanged) {
+				if (!source || target.metadata.source === source) return
+				pushUndo('plugin')
+				target.metadata.source = source
+				markDirty()
+				return
+			}
+			// Text, timing and source land as one undoable change.
+			pushUndo('plugin')
+			if (source) target.metadata.source = source
+			updateLyricsVersion(which, text, { undo: false })
+			// Explicit imported timings replace the shared timing after the text
+			// update has reconciled indices.
+			if (timings) {
+				target.timing = timings.map((timing) => ({
+					...timing,
+					wordTimings: timing.wordTimings.map((w) => ({ ...w })),
+				}))
+				target.interludes = []
+				markDirty()
+			}
+		},
+		setActiveLyrics(which) {
+			setActiveLyrics(which)
+		},
+		notify(message, tone) {
+			toast(message, { icon: tone === 'error' ? '❌' : tone === 'success' ? '✅' : 'ℹ️' })
+		},
+	}
+}
+
+/**
+ * Run a plugin against the current project. Plugin changes go through the same
+ * update functions as the UI, so they are undoable and keep timing consistent.
+ */
+export function runPluginUpdate(
+	update: (ctx: PluginContext) => PluginResult | Promise<PluginResult>,
+): Promise<PluginResult> {
+	const ctx = createPluginContext()
+	if (!ctx) {
+		return Promise.resolve({
+			kind: 'message',
+			message: 'Abra um projeto antes de usar plugins.',
+			tone: 'error',
+		})
+	}
+	return Promise.resolve(update(ctx))
 }
 
 // ---------------------------------------------------------------------------
@@ -591,6 +664,7 @@ function historyLabel(): string {
 	if (tab === 'lyrics') return p.activeLyrics === 'parody' ? 'letra: paródia' : 'letra: original'
 	if (tab === 'timing') return 'sincronia'
 	if (tab === 'media') return 'mídia'
+	if (tab === 'plugins') return 'plugin'
 	if (tab === 'settings') return 'configurações'
 	return 'alteração'
 }

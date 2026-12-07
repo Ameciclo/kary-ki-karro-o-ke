@@ -238,6 +238,12 @@ interface ProcessingEngine {
 
 `EngineCapabilities`, `JobRequest` e `JobResult` são contratos a especificar na fase 0, não tipos existentes no Kary. Serviço opcional pode expor `GET /capabilities`, `POST /jobs`, `GET /jobs/:id`, SSE de eventos, `DELETE /jobs/:id` e obtenção de resultados. IDs de assets referenciam armazenamento; não enviar PCM integral em JSON. Transferir buffers entre workers e usar assets/chunks para evitar cópias excessivas.
 
+### Sistema de plugins
+
+Plugins internos são módulos TypeScript registrados em `src/lib/kary/plugins/registry.ts` e exibidos na aba **Plugins** do editor. Cada plugin declara um manifesto (`id`, `name`, `description`, `category`, `version`), campos de formulário opcionais, entrada de arquivo opcional e uma função `run(params, ctx, file)`. `ctx` expõe o projeto, a letra ativa, a duração da mídia e ações de alto nível (`applyLyrics`, `setActiveLyrics`, `notify`), de modo que alterações passem pelas mesmas funções de atualização da UI e entrem no desfazer/refazer.
+
+O primeiro plugin implementado foi **Importar letra de arquivo** (`.txt`/`.lrc`, incluindo tempos de linha e de palavra). A ordem planejada, do mais fácil ao mais difícil, é: (1) importação/exportação de letras e sincronia; (2) ações de menu e utilidades de edição; (3) busca de metadados e letras em serviços públicos; (4) análise local de áudio (BPM, duração, alinhamento aproximado); (5) separação vocal e transcrição em worker/serviço local; (6) renderização, animação procedural e automações. Plugins de rede devem declarar claramente o que enviam e funcionar apenas sob ação explícita.
+
 ### Modelo conceitual de dados
 
 | Entidade | Campos mínimos |

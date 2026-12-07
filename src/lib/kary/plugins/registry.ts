@@ -1,0 +1,20 @@
+import { importLyricsFilePlugin } from './lyrics/import-file'
+import { lrclibPlugin } from './lyrics/lrclib'
+import type { KaryPlugin, PluginCategory } from './types'
+
+/**
+ * Built-in plugins. Ordered from simplest/offline to heavier/networked ones.
+ * Future engines (separation, transcription, visual templates) are added here.
+ */
+export const plugins: KaryPlugin[] = [importLyricsFilePlugin, lrclibPlugin]
+
+export const pluginCategoryLabels: Record<PluginCategory, { pt: string; en: string }> = {
+	lyrics: { pt: 'Letra', en: 'Lyrics' },
+	audio: { pt: 'Áudio', en: 'Audio' },
+	processing: { pt: 'Processamento', en: 'Processing' },
+	visual: { pt: 'Visual', en: 'Visual' },
+}
+
+export function pluginById(id: string): KaryPlugin | undefined {
+	return plugins.find((plugin) => plugin.id === id)
+}
