@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { LineTiming } from '$lib/kary/kary'
 	import type { LyricLineNode, SectionNode } from '$lib/kary/lyrics/ast'
-	import { editorState, markDirty, parsedLyrics, pushUndo, seekTo, setActiveLyrics } from './state.svelte'
+	import { editorState, markDirty, parsedLyrics, pushUndo, seekTo, setActiveLyrics, setTimingClipboard, timingClipboard, timingUi } from './state.svelte'
 
 	// -----------------------------------------------------------------------
 	// Derived: extract lyric lines + section headers from AST
@@ -46,6 +46,9 @@
 	let activeLineIdx = $state<number | null>(null) // 1-based lyricIndex
 	let selectedWordIdx = $state<number | null>(null) // 0-based
 	let activeWordIdx = $state<number | null>(null) // 0-based
+	// Range selection for copy/paste (1-based lyricIndex)
+	let rangeAnchorIdx = $state<number | null>(null)
+	let rangeEndIdx = $state<number | null>(null)
 
 	// -----------------------------------------------------------------------
 	// Timing helpers
@@ -100,20 +103,19 @@
 		if (lt) seekTo(lt.start)
 	}
 
-	// Copy/paste synced segment (line timings relative to first selected line)
-	let copiedSegment: { anchor: number; items: { offset: number; duration?: number; wordTimings: { offset: number; duration?: number }[] }[] } | null = $state(null)
+	function selectedRange(): { start: number; end: number } | null {
+		const a = rangeAnchorIdx != null ? lyricRows.findIndex(r => r.lyricIndex === rangeAnchorIdx) : selectedLyricPosition()
+		const b = rangeEndIdx != null ? lyricRows.findIndex(r => r.lyricIndex === rangeEndIdx) : selectedLyricPosition()
+		if (a < 0 || b < 0) return null
+		return { start: Math.min(a,b), end: Math.max(a,b) }
+	}
 
 	function copySegmentFromSelection(): void {
-		const pos = selectedLyricPosition()
-		if (pos < 0) return
-		// copy a contiguous block: from selected line to end of same contiguous timed block (or just the selected line)
-		const start = pos
-		let end = pos
-		// extend while next line is timed
-		while (end + 1 < lyricRows.length && getLineTiming(lyricRows[end + 1].lyricIndex)) end++
+		const r = selectedRange()
+		if (!r) return
 		const items = []
-		const anchor = getLineTiming(lyricRows[start].lyricIndex)?.start ?? editorState.currentTime
-		for (let i = start; i <= end; i++) {
+		const anchor = getLineTiming(lyricRows[r.start].lyricIndex)?.start ?? editorState.currentTime
+		for (let i = r.start; i <= r.end; i++) {
 			const li = lyricRows[i].lyricIndex
 			const lt = getLineTiming(li)
 			items.push({
@@ -122,19 +124,22 @@
 				wordTimings: (lt?.wordTimings ?? []).map((w) => ({ offset: w.offset, duration: w.duration })),
 			})
 		}
-		copiedSegment = { anchor, items }
+		setTimingClipboard({ anchor, items, sourceLabel: `${r.end - r.start + 1} linha(s)` })
 	}
 
-	function pasteSegmentAtSelection(): void {
-		if (!copiedSegment) return
+	function pasteSegmentAtSelection(atPlayhead = false): void {
+		const clip = timingClipboard.value
+		if (!clip) return
 		const pos = selectedLyricPosition()
 		if (pos < 0) return
 		pushUndo()
-		const targetStart = getLineTiming(lyricRows[pos].lyricIndex)?.start ?? editorState.currentTime
-		for (let i = 0; i < copiedSegment.items.length; i++) {
+		const targetStart = atPlayhead
+			? editorState.currentTime
+			: (getLineTiming(lyricRows[pos].lyricIndex)?.start ?? editorState.currentTime)
+		for (let i = 0; i < clip.items.length; i++) {
 			const row = lyricRows[pos + i]
 			if (!row) break
-			const src = copiedSegment.items[i]
+			const src = clip.items[i]
 			const lt = getOrCreateLineTiming(row.lyricIndex)
 			lt.start = Math.max(0, targetStart + src.offset)
 			lt.duration = src.duration
@@ -210,6 +215,7 @@
 	function selectLineByPosition(pos: number): void {
 		if (pos < 0 || pos >= lyricRows.length) return
 		selectedLineIdx = lyricRows[pos].lyricIndex
+		timingUi.selectedLineIndex = selectedLineIdx
 		selectedWordIdx = 0
 		scrollSelectedIntoView()
 	}
@@ -589,7 +595,11 @@
 				<div class="flex flex-wrap items-center gap-3">
 					<span class="font-mono text-sm tabular-nums text-zinc-400" title="Tempo atual">{formatTime(editorState.currentTime)}</span>
 					<button class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200" onclick={copySegmentFromSelection} title="Copia os tempos do bloco a partir da linha selecionada (útil para refrões)">Copiar sincronia</button>
-					<button class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40" disabled={!copiedSegment} onclick={pasteSegmentAtSelection} title="Cola a sincronia copiada na linha selecionada, deslocando no tempo">Colar sincronia (deslocar)</button>
+					<button class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40" disabled={!timingClipboard.value} onclick={() => pasteSegmentAtSelection(false)} title="Cola na linha selecionada usando o tempo dela como âncora">Colar na linha</button>
+					<button class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40" disabled={!timingClipboard.value} onclick={() => pasteSegmentAtSelection(true)} title="Cola na linha selecionada começando no tempo atual do player (desloca para onde você está na música)">Colar no tempo atual</button>
+					{#if timingClipboard.value}
+						<span class="text-[11px] text-zinc-500">copiado: {timingClipboard.value.sourceLabel}</span>
+					{/if}
 					{#if editorState.project.timing.length > 0}
 						<button
 							class="cursor-pointer text-xs tabular-nums transition-colors {clearAllConfirm ? 'font-medium text-red-400 hover:text-red-300' : 'text-zinc-500 hover:text-zinc-300'}"
@@ -609,9 +619,16 @@
 			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">,</kbd> início palavra</span>
 			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">.</kbd> fim palavra</span>
 			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">Ctrl+clique</kbd> ir ao ponto na música</span>
+			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">Shift+clique</kbd> selecionar trecho (início → fim)</span>
 			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">clique no tempo</kbd> editar manualmente</span>
 			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">Del</kbd> limpar linha</span>
 		</div>
+		{#if selectedRange()}
+			{@const r = selectedRange()!}
+			<div class="mt-2 text-[11px] text-sky-300">Trecho selecionado: linhas {r.start + 1}–{r.end + 1} ({r.end - r.start + 1} linha(s)). Clique em “Copiar sincronia”, depois selecione a linha de destino e clique em “Colar sincronia (deslocar)”.</div>
+		{:else}
+			<div class="mt-2 text-[11px] text-zinc-500">Para copiar sincronia de refrão: clique na 1ª linha, Shift+clique na última, depois “Copiar sincronia”.</div>
+		{/if}
 	</div>
 
 	{#if editorState.project}
@@ -632,6 +649,7 @@
 					{@const lt = getLineTiming(row.lyricIndex)}
 					{@const showWords = isActive || isSelected}
 					{@const isPlaying = isLinePlaybackActive(lt)}
+				{@const inRange = (() => { const r = selectedRange(); if (!r) return false; const pos = lyricRows.findIndex(x=>x.lyricIndex===row.lyricIndex); return pos >= r.start && pos <= r.end })()}
 
 					<!-- svelte-ignore a11y_click_events_have_key_events -->
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -639,6 +657,8 @@
 						class="group relative my-0.5 flex cursor-pointer items-start gap-2 rounded px-2 py-1.5 transition-colors
 							{isActive
 							? 'bg-sky-600 text-white'
+							: inRange
+								? 'bg-sky-950/40 text-zinc-200 ring-1 ring-sky-700/60 ring-inset'
 							: isSelected
 								? 'bg-zinc-800/50 text-zinc-200 ring-2 ring-sky-400 ring-inset'
 								: isPlaying
@@ -649,7 +669,14 @@
 						use:registerLineEl={row.lyricIndex}
 						onclick={(e: MouseEvent) => {
 							selectedLineIdx = row.lyricIndex
+							timingUi.selectedLineIndex = row.lyricIndex
 							selectedWordIdx = 0
+							if (e.shiftKey && rangeAnchorIdx != null) {
+								rangeEndIdx = row.lyricIndex
+							} else if (!(e.ctrlKey || e.metaKey)) {
+								rangeAnchorIdx = row.lyricIndex
+								rangeEndIdx = row.lyricIndex
+							}
 							if (e.ctrlKey || e.metaKey) jumpToLine(row.lyricIndex)
 						}}
 					>

@@ -74,6 +74,55 @@ export const editorState = $state<{
 export const layoutIssues: { list: LayoutIssue[] } = $state({ list: [] })
 
 // ---------------------------------------------------------------------------
+// Timing clipboard (copy/paste synced segments)
+// ---------------------------------------------------------------------------
+
+export interface TimingClipboard {
+	anchor: number
+	items: { offset: number; duration?: number; wordTimings: { offset: number; duration?: number }[] }[]
+	sourceLabel: string
+}
+export const timingClipboard = $state<{ value: TimingClipboard | null }>({ value: null })
+export const timingUi = $state<{ selectedLineIndex: number | null }>({ selectedLineIndex: null })
+
+export function setTimingClipboard(v: TimingClipboard | null) { timingClipboard.value = v }
+
+export function pasteTimingClipboardAtTime(anchorTime: number): void {
+	const p = editorState.project
+	const clip = timingClipboard.value
+	if (!p || !clip) return
+	// determine destination start line: selected line, or first timed line at/after anchor
+	let targetIdx = timingUi.selectedLineIndex
+	if (targetIdx == null) {
+		const doc = parseLyrics((p.activeLyrics === 'parody' ? p.parodyLyrics : p.lyrics))
+		let li = 0
+		const indices: number[] = []
+		for (const n of doc.nodes) { if (n.type === 'lyric') { li++; indices.push(li) } }
+		targetIdx = indices[0] ?? null
+	}
+	if (targetIdx == null) return
+	// build lyric index list
+	const doc = parseLyrics((p.activeLyrics === 'parody' ? p.parodyLyrics : p.lyrics))
+	let li = 0
+	const indices: number[] = []
+	for (const n of doc.nodes) { if (n.type === 'lyric') { li++; indices.push(li) } }
+	const pos = indices.indexOf(targetIdx)
+	if (pos < 0) return
+	pushUndo()
+	for (let i = 0; i < clip.items.length; i++) {
+		const lineIndex = indices[pos + i]
+		if (lineIndex == null) break
+		const src = clip.items[i]
+		let lt = p.timing.find((t) => t.lineIndex === lineIndex)
+		if (!lt) { lt = { lineIndex, start: 0, wordTimings: [] }; p.timing.push(lt) }
+		lt.start = Math.max(0, anchorTime + src.offset)
+		lt.duration = src.duration
+		lt.wordTimings = src.wordTimings.map((w) => ({ offset: w.offset, duration: w.duration }))
+	}
+	markDirty()
+}
+
+// ---------------------------------------------------------------------------
 // Parsed lyrics + layout (derived, cached — avoids re-parsing every frame)
 // ---------------------------------------------------------------------------
 
@@ -153,7 +202,7 @@ export function updateLyrics(newText: string): void {
 export function setActiveLyrics(which: 'original' | 'parody'): void {
 	const project = editorState.project
 	if (!project || project.activeLyrics === which) return
-	pushUndo()
+	// View switch only; don't pollute undo history.
 	project.activeLyrics = which
 	markDirty()
 }
@@ -529,10 +578,22 @@ const SAVE_DELAY = 1500 // ms
 // Undo / Redo (project snapshot history)
 // ---------------------------------------------------------------------------
 
-const undoStack: string[] = []
-const redoStack: string[] = []
+export interface HistoryEntry { ts: number; label: string; snapshot: string }
+const undoStack: HistoryEntry[] = $state([])
+const redoStack: HistoryEntry[] = $state([])
 let lastUndoPush = 0
 const UNDO_LIMIT = 120
+
+function historyLabel(): string {
+	const p = editorState.project
+	if (!p) return 'alteração'
+	const tab = editorState.activeTab
+	if (tab === 'lyrics') return p.activeLyrics === 'parody' ? 'letra: paródia' : 'letra: original'
+	if (tab === 'timing') return 'sincronia'
+	if (tab === 'media') return 'mídia'
+	if (tab === 'settings') return 'configurações'
+	return 'alteração'
+}
 
 export function pushUndo(coalesceKey?: string): void {
 	const p = editorState.project
@@ -543,7 +604,7 @@ export function pushUndo(coalesceKey?: string): void {
 		lastUndoPush = now
 		return
 	}
-	undoStack.push(JSON.stringify(p))
+	undoStack.push({ ts: now, label: historyLabel(), snapshot: JSON.stringify(p) })
 	if (undoStack.length > UNDO_LIMIT) undoStack.shift()
 	redoStack.length = 0
 	lastUndoPush = now
@@ -551,13 +612,19 @@ export function pushUndo(coalesceKey?: string): void {
 
 export function canUndo(): boolean { return undoStack.length > 0 }
 export function canRedo(): boolean { return redoStack.length > 0 }
+export function getUndoHistory(): HistoryEntry[] { return undoStack }
+export function getRedoHistory(): HistoryEntry[] { return redoStack }
 
 export function undo(): void {
 	const p = editorState.project
 	if (!p || undoStack.length === 0) return
-	redoStack.push(JSON.stringify(p))
+	const currentActive = p.activeLyrics
+	redoStack.push({ ts: Date.now(), label: historyLabel(), snapshot: JSON.stringify(p) })
 	const prev = undoStack.pop()!
-	editorState.project = JSON.parse(prev)
+	const restored = JSON.parse(prev.snapshot) as Project
+	// Keep the current view (original/parody) to avoid disorienting switches.
+	restored.activeLyrics = currentActive
+	editorState.project = restored
 	editorState.dirty = true
 	scheduleSave()
 }
@@ -565,9 +632,29 @@ export function undo(): void {
 export function redo(): void {
 	const p = editorState.project
 	if (!p || redoStack.length === 0) return
-	undoStack.push(JSON.stringify(p))
+	const currentActive = p.activeLyrics
+	undoStack.push({ ts: Date.now(), label: historyLabel(), snapshot: JSON.stringify(p) })
 	const next = redoStack.pop()!
-	editorState.project = JSON.parse(next)
+	const restored = JSON.parse(next.snapshot) as Project
+	restored.activeLyrics = currentActive
+	editorState.project = restored
+	editorState.dirty = true
+	scheduleSave()
+}
+
+export function jumpToHistory(index: number): void {
+	// index in undoStack (0 = oldest). Restore that state; move newer ones to redo.
+	const p = editorState.project
+	if (!p || index < 0 || index >= undoStack.length) return
+	const currentActive = p.activeLyrics
+	const target = undoStack[index]
+	const moved = undoStack.splice(index)
+	// moved[0] is target; rest (including current) go to redo in reverse
+	redoStack.push({ ts: Date.now(), label: historyLabel(), snapshot: JSON.stringify(p) })
+	for (let i = moved.length - 1; i >= 1; i--) redoStack.push(moved[i])
+	const restored = JSON.parse(target.snapshot) as Project
+	restored.activeLyrics = currentActive
+	editorState.project = restored
 	editorState.dirty = true
 	scheduleSave()
 }

@@ -6,7 +6,11 @@ import { browser } from '$app/environment'
 
 const SETTINGS_KEY = 'appSettings'
 
+export type AppLanguage = 'pt' | 'en'
+
 export interface AppSettings {
+	/** UI language (default: pt-BR). */
+	language: AppLanguage
 	/** Audio offset in milliseconds (positive = audio behind video). */
 	audioOffsetMs: number
 	/** Left panel width in pixels. */
@@ -30,6 +34,7 @@ export interface AppSettings {
 }
 
 const defaults: AppSettings = {
+	language: 'pt',
 	audioOffsetMs: 0,
 	leftPanelWidth: 480,
 	timelineHeight: 192,

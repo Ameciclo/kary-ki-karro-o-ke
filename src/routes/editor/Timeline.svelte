@@ -9,6 +9,10 @@
 		appSettings,
 		saveAppSettings,
 		tempoEditor,
+		toggleAudioEnabled,
+		markDirty,
+		timingClipboard,
+		pasteTimingClipboardAtTime,
 	} from './state.svelte'
 	import PlayIcon from 'phosphor-svelte/lib/PlayIcon'
 	import PauseIcon from 'phosphor-svelte/lib/PauseIcon'
@@ -514,24 +518,44 @@
 				</div>
 
 				<!-- Audio tracks -->
-				{#each audioTracks as track (track.entry.path)}
+				{#each editorState.project?.audio ?? [] as entry, i (entry.path)}
+					{@const waveform = editorState.waveformData.get(entry.path)}
 					<!-- Label: sticky left -->
 					<div
-						class="sticky left-0 z-100 flex h-10 items-center border-r border-b border-zinc-700 bg-zinc-900/75 px-2 text-sm text-zinc-300 backdrop-blur-sm"
+						class="sticky left-0 z-100 flex h-10 items-center gap-2 border-r border-b border-zinc-700 bg-zinc-900/75 px-2 text-sm text-zinc-300 backdrop-blur-sm {!entry.enabled ? 'opacity-50' : ''}"
+						data-interactive
 					>
-						<div
-							class="mr-2 h-2 w-2 shrink-0 rounded-full"
-							style="background: {track.color};"
-						></div>
-						<span class="truncate">{track.label}</span>
+						<button
+							class="h-2.5 w-2.5 shrink-0 rounded-full {entry.enabled ? 'bg-green-500' : 'bg-zinc-600'}"
+							title={entry.enabled ? (appSettings.language==='pt' ? 'Mutar faixa' : 'Mute track') : (appSettings.language==='pt' ? 'Ativar faixa' : 'Unmute track')}
+							onclick={() => toggleAudioEnabled(i)}
+						></button>
+						<input
+							class="min-w-0 flex-1 truncate rounded bg-transparent px-1 py-0.5 text-xs text-zinc-200 outline-none hover:bg-zinc-700/60 focus:bg-zinc-700"
+							value={entry.name || ''}
+							placeholder={entry.path}
+							oninput={(e) => { entry.name = e.currentTarget.value; markDirty(true) }}
+						/>
+						<input
+							type="range" min="0" max="1" step="0.01"
+							class="w-14"
+							value={entry.volume}
+							title={(appSettings.language==='pt' ? 'Volume ' : 'Volume ') + Math.round(entry.volume*100) + '%'}
+							oninput={(e) => {
+								entry.volume = Number(e.currentTarget.value)
+								const el = editorState.audioElements.get(entry.path)
+								if (el) el.volume = entry.volume
+								markDirty(true)
+							}}
+						/>
 					</div>
 					<!-- Track content -->
 					<AudioTrack
 						{pixelsPerSecond}
 						{timelineWidth}
-						waveformData={track.waveform}
-						color={track.color}
-						label={track.label}
+						waveformData={waveform}
+						color={entry.enabled ? '#22c55e' : '#52525b'}
+						label={entry.name || 'Audio'}
 					/>
 				{/each}
 
@@ -539,10 +563,14 @@
 				{#if editorState.project?.timing.length}
 					<!-- Label: sticky left -->
 					<div
-						class="sticky left-0 z-100 flex h-16 items-center border-r border-b border-zinc-700 bg-zinc-900/75 px-2 text-sm text-zinc-300 backdrop-blur-sm"
+						class="sticky left-0 z-100 flex h-16 items-center gap-1 border-r border-b border-zinc-700 bg-zinc-900/75 px-2 text-sm text-zinc-300 backdrop-blur-sm"
+						data-interactive
 					>
 						<div class="mr-2 h-2 w-2 shrink-0 rounded-full bg-sky-500"></div>
-						<span class="truncate">Timing</span>
+						<span class="truncate">{appSettings.language === 'pt' ? 'Sincronia' : 'Timing'}</span>
+						{#if timingClipboard.value}
+							<button class="ml-auto rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-700" title={(appSettings.language==='pt' ? 'Colar sincronia copiada no tempo atual (' : 'Paste copied timing at playhead (') + (timingClipboard.value?.sourceLabel ?? '') + ')'} onclick={() => pasteTimingClipboardAtTime(editorState.currentTime)}>{appSettings.language === 'pt' ? 'Colar no playhead' : 'Paste at playhead'}</button>
+						{/if}
 					</div>
 					<!-- Timing track content -->
 					<TimingTrack {pixelsPerSecond} {timelineWidth} />
