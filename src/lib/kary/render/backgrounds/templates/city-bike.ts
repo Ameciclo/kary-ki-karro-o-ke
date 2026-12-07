@@ -1,93 +1,57 @@
-// ---------------------------------------------------------------------------
-// Template: bike riding through the city — three parallax bands of buildings,
-// drifting road markings, wheels locked to the road speed, bass-reactive
-// window glow and a line-transition bob.
-// ---------------------------------------------------------------------------
-
-import { oscillation, parallaxFactor, repetition } from '../movements'
-import { drawBuilding, drawHeroBike, hash01, rgba } from '../elements'
-import { frameScale, type SceneFrame } from '../scene'
+import { hash01 } from '../elements'
+import { alpha, bike, disk, dust, finish, mix, moon, road, scene, sky, stroke, wrap } from '../art'
+import type { SceneFrame } from '../scene'
 
 export function paintCityBike(f: SceneFrame): void {
-	const { ctx, width, height, seed, time } = f
-	const s = frameScale(f)
-	const t = time * f.speed
-
-	// Sky gradient + sun
-	const sky = ctx.createLinearGradient(0, 0, 0, height)
-	sky.addColorStop(0, f.color1)
-	sky.addColorStop(1, rgba(f.color2, 0.35))
-	ctx.fillStyle = sky
-	ctx.fillRect(0, 0, width, height)
-
-	const sunPulse = 1 + 0.12 * f.bass * f.intensity
-	ctx.fillStyle = rgba(f.color2, 0.85)
-	ctx.beginPath()
-	ctx.arc(width * 0.82, height * 0.18, 60 * s * sunPulse, 0, Math.PI * 2)
-	ctx.fill()
-
-	// Three parallax bands of buildings (far → near), conveyor-wrapped.
-	const bands = [
-		{ depth: 0.25, base: 0.72, maxH: 0.3, alpha: 0.35, count: 14, width: 0.09 },
-		{ depth: 0.55, base: 0.8, maxH: 0.38, alpha: 0.55, count: 10, width: 0.12 },
-		{ depth: 1, base: 0.9, maxH: 0.45, alpha: 0.8, count: 8, width: 0.14 },
-	]
-
-	bands.forEach((band, bi) => {
-		const groundY = height * band.base
-		const span = width * (band.count * band.width)
-		const drift = repetition(t, 40 * s * parallaxFactor(band.depth), span)
-
-		for (let i = 0; i < band.count + 1; i++) {
-			const idx = i + bi * 100
-			const bw = width * band.width * (0.7 + 0.6 * hash01(idx, seed))
-			const bh = height * band.maxH * (0.45 + 0.55 * hash01(idx + 7, seed))
-			// Evenly spaced slots, wrapped by the conveyor offset.
-			let x = -drift + (i * span) / band.count
-			x = (((x % span) + span) % span) - bw
-			drawBuilding(ctx, {
-				x,
-				groundY,
-				width: bw,
-				height: bh,
-				color: rgba(f.color1, band.alpha + 0.15),
-				windowColor: f.color2,
-				seedIndex: idx,
-				lit: 0.4 + 0.6 * f.bass * (0.3 + f.intensity),
-			})
-		}
-	})
-
-	// Road with markings drifting at foreground speed
-	const roadY = height * 0.9
-	ctx.fillStyle = rgba(f.color1, 0.9)
-	ctx.fillRect(0, roadY, width, height - roadY)
-	ctx.fillStyle = rgba(f.color2, 0.5 + 0.5 * f.linePulse * f.intensity)
-	const markSpan = width * 0.2
-	const markDrift = repetition(t, 260 * s, markSpan)
-	for (let i = 0; i < 6; i++) {
-		let x = i * markSpan - markDrift
-		x = (((x % (markSpan * 6)) + markSpan * 6) % (markSpan * 6)) - markSpan
-		ctx.fillRect(x, roadY + (height - roadY) * 0.42, markSpan * 0.3, 6 * s)
-	}
-
-	// Hero bike: fixed near the left, wheels locked to the road speed, bobbing
-	// on bass and hopping slightly at each line transition.
-	const roadSpeed = 260 * s // matches the markings
-	const wheelAngle = (t * roadSpeed) / (46 * s) // wheel circumference ≈ 2πr
-	const bob = oscillation(t, 1.6, 3 * s * (0.4 + f.intensity)) - f.linePulse * 8 * s
-	drawHeroBike(ctx, f.svg, {
-		x: width * 0.36,
-		y: roadY + bob,
-		size: 46 * s * f.scale,
-		color: rgba(f.color2, 0.95),
-		wheelAngle,
-		pedalAngle: wheelAngle * 0.55 + f.beat * Math.PI,
-	})
-
-	// Beat indicator: thin pulse line under the road, synced when tempo is set.
-	if (f.beat > 0) {
-		ctx.fillStyle = rgba(f.color2, 0.25 * (1 - f.beat) * f.intensity)
-		ctx.fillRect(0, roadY - 3 * s, width, 3 * s)
-	}
+ scene(f,(c,w,h,p,t)=>{
+  sky(c,w,h,p,.79,.23)
+  moon(c,w*.82,h*.19,Math.min(w,h)*.079,p,f.level*f.intensity)
+  dust(c,w,h,f,p,t,24)
+  // Distant city, a middle layer of townhouses, and a dark promenade.
+  const layers=[{y:.66,step:115,height:125,speed:12,ink:mix(p.base,p.accent,.24)},
+   {y:.79,step:144,height:181,speed:28,ink:mix(p.dark,p.base,.78)},
+   {y:.88,step:205,height:126,speed:58,ink:mix(p.dark,p.base,.42)}]
+  layers.forEach((l,k)=>{
+   const step=l.step, n=Math.max(12,Math.ceil(w/step)+4), period=n*step
+   for(let i=0;i<n;i++){
+    const id=i+k*100, x=wrap(i*step-t*l.speed,period)-step*2
+    if(x>w+step)continue
+    const bw=step*(.68+.28*hash01(id+8,f.seed)), bh=l.height*(.56+.80*hash01(id+4,f.seed)), y=h*l.y-bh
+    c.fillStyle=l.ink;c.fillRect(x,y,bw,bh+Math.max(0,h*(.89-l.y)))
+    const style=Math.floor(hash01(id+19,f.seed)*4)
+    if(style===0){c.beginPath();c.moveTo(x-4,y);c.lineTo(x+bw*.5,y-bh*.18);c.lineTo(x+bw+4,y);c.fill()}
+    if(style===1){c.fillRect(x+bw*.15,y-bh*.12,bw*.7,bh*.12);c.fillRect(x+bw*.41,y-bh*.24,bw*.18,bh*.13)}
+    if(style===2){c.fillRect(x-3,y-7,bw+6,8)}
+    c.fillStyle=alpha(p.light,k===0?.055:.12);c.fillRect(x+bw*.91,y,bw*.07,bh)
+    if(k!==0){
+     const cols=Math.max(2,Math.floor(bw/30)), rows=Math.max(1,Math.floor(bh/35))
+     for(let j=0;j<cols;j++)for(let q=0;q<rows;q++){
+      if(hash01(id*91+j*17+q,f.seed)<.43)continue
+      const wx=x+(j+.6)*bw/cols, wy=y+(q+.65)*bh/rows
+      c.fillStyle=alpha(p.light,.12+.12*hash01(id*19+j*9+q,f.seed)+.06*f.bass*f.intensity)
+      c.fillRect(wx,wy,Math.min(9,bw/cols*.27),Math.min(15,bh/rows*.45))
+     }
+    }
+   }
+   c.fillStyle=l.ink;c.fillRect(0,h*l.y,w,h*(.89-l.y)+1)
+  })
+  // Trees and lamps at the waterfront; no busy marks behind the lyrics.
+  const promenade=h*.88
+  for(let i=0;i<Math.ceil(w/235)+3;i++){
+   const x=wrap(i*235-t*84,(Math.ceil(w/235)+3)*235)-160
+   if(i%2===0){
+    stroke(c,[[x,promenade],[x,promenade-98]],alpha(p.light,.26),3)
+    stroke(c,[[x,promenade-98],[x+17,promenade-98]],alpha(p.light,.35),3)
+    disk(c,x+18,promenade-96,4,alpha(p.light,.82))
+    disk(c,x+18,promenade-96,13,alpha(p.light,.07))
+   }else{
+    stroke(c,[[x,promenade],[x,promenade-54]],p.dark,7)
+    for(let j=0;j<3;j++)disk(c,x+(j-1)*14,promenade-55-j%2*12,24,p.dark)
+   }
+  }
+  road(c,w,h,promenade,p,t,155)
+  const r=Math.min(62,Math.min(w,h)*.074)*f.scale
+  bike(c,w*.67+Math.sin(t*.5)*12,promenade+8-Math.sin(t*2.2)*1.8-f.linePulse*2*f.intensity,r,t*155/Math.max(r,12),p,f.svg,f.bass*f.intensity)
+  finish(c,w,h,p)
+ })
 }

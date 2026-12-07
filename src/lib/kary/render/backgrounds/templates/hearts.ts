@@ -1,82 +1,24 @@
-// ---------------------------------------------------------------------------
-// Template: hearts and cycling elements pulsing with the music — a big hero
-// heart beats on the bass/bpm grid, small hearts float up with treble sway,
-// and a line transition makes the hero swell.
-// ---------------------------------------------------------------------------
-
-import { oscillation, pulse, repetition, rotation } from '../movements'
-import { drawHeart, drawHeroBike, drawRing, hash01, rgba } from '../elements'
-import { frameScale, type SceneFrame } from '../scene'
+import { hash01 } from '../elements'
+import { alpha, dust, finish, heart, scene, sky, sprite, TAU, wrap } from '../art'
+import type { SceneFrame } from '../scene'
 
 export function paintHearts(f: SceneFrame): void {
-	const { ctx, width, height, seed, time } = f
-	const s = frameScale(f)
-	const t = time * f.speed
-
-	// Soft vertical gradient
-	const bg = ctx.createLinearGradient(0, 0, 0, height)
-	bg.addColorStop(0, rgba(f.color1, 0.9))
-	bg.addColorStop(1, rgba(f.color2, 0.5))
-	ctx.fillStyle = bg
-	ctx.fillRect(0, 0, width, height)
-
-	// Ambient rings rotating slowly behind everything
-	for (let i = 0; i < 3; i++) {
-		drawRing(ctx, {
-			x: width * (0.2 + 0.3 * hash01(i, seed)),
-			y: height * (0.25 + 0.5 * hash01(i + 4, seed)),
-			radius: (140 + 80 * hash01(i + 8, seed)) * s,
-			color: rgba(f.color2, 0.12),
-			angle: rotation(t, 0.05 * (i % 2 === 0 ? 1 : -1), i),
-			spokes: 4,
-		})
-	}
-
-	// Floating hearts rising with treble sway
-	const count = Math.max(3, Math.min(40, f.count))
-	const riseSpan = height * 1.3
-	for (let i = 0; i < count; i++) {
-		const rise = repetition(t, (18 + 30 * hash01(i, seed)) * (0.6 + 0.6 * f.level), riseSpan)
-		const y = height * 1.05 - ((hash01(i + 61, seed) * riseSpan + rise) % riseSpan)
-		const sway = oscillation(t, 0.5 + hash01(i + 5, seed), 30 * s * (0.3 + f.treble), i)
-		const x = (((hash01(i + 17, seed) + sway / width) % 1) + 1) % 1
-
-		const size = (16 + 22 * hash01(i + 29, seed)) * s * f.scale * (1 + 0.25 * f.level * f.intensity)
-		// Hearts farther up fade slightly — depth without parallax math.
-		const fade = 0.25 + 0.55 * (1 - Math.abs(y / height - 0.5))
-		drawHeart(ctx, x * width, y, size, rgba(f.color2, fade * (0.5 + 0.5 * f.intensity)))
-	}
-
-	// Hero heart center: beats with the BPM (or a default ~0.9 Hz) plus bass,
-	// and swells on every lyric line transition.
-	const heroBeat = pulse(f.time, f.beat > 0 ? 1 : 0.9, 0.06 + 0.1 * f.intensity, 1)
-	const heroBass = 1 + 0.14 * f.bass * f.intensity
-	const heroSize = 120 * s * f.scale * heroBeat * heroBass * (1 + 0.18 * f.linePulse)
-
-	if (f.svg) {
-		// Custom SVG replaces the hero heart.
-		const img = f.svg as { width: number; height: number }
-		const w = heroSize * 2.4
-		const ratio = img.width && img.height ? img.height / img.width : 1
-		ctx.drawImage(f.svg, width / 2 - w / 2, height * 0.44 - (w * ratio) / 2, w, w * ratio)
-	} else {
-		drawHeart(
-			ctx,
-			width / 2 - heroSize / 2,
-			height * 0.44,
-			heroSize,
-			rgba(f.color2, 0.85 + 0.15 * f.linePulse),
-		)
-	}
-
-	// A tiny bike rides along the bottom on every beat — the cycling wink.
-	const bikeX = f.beat > 0 ? width * f.beat : repetition(t, 0.12, 1) * width
-	drawHeroBike(ctx, null, {
-		x: bikeX,
-		y: height * 0.92,
-		size: 22 * s * f.scale,
-		color: rgba(f.color2, 0.6),
-		wheelAngle: rotation(t, 0.8),
-		pedalAngle: rotation(t, 0.5),
-	})
+ scene(f,(c,w,h,p,t)=>{
+  sky(c,w,h,p,.19,.73)
+  const beat=(1+Math.cos(f.beat*TAU))/2
+  const pulse=1+(.035*beat+.065*f.bass+.04*f.linePulse)*f.intensity
+  const s=Math.min(w,h)*f.scale
+  // Nested linework and quiet central field.
+  for(let i=0;i<4;i++)heart(c,w*.16,h*.76,s*(.18+i*.048)*pulse,-.16,p,.20-i*.035,i===0)
+  for(let i=0;i<3;i++)heart(c,w*.91,h*.17,s*(.19+i*.057)*pulse,.18,p,.20-i*.04,i===0)
+  const n=Math.max(3,Math.min(32,Math.round(f.count)))
+  for(let i=0;i<n;i++){
+   const x=w*((i%2===0?.035:.73)+hash01(i+19,f.seed)*.23)+Math.sin(t*.55+i)*12
+   const y=wrap(hash01(i+7,f.seed)*(h+160)-t*(12+hash01(i+31,f.seed)*16),h+160)-80
+   const r=(13+hash01(i+45,f.seed)*29)*f.scale*pulse
+   heart(c,x,y,r,Math.sin(t*.3+i)*.22,p,.13+.15*hash01(i+13,f.seed),i%3===0)
+  }
+  if(f.svg)sprite(c,f.svg,w*.16,h*.76,s*.29*pulse,s*.29*pulse)
+  dust(c,w,h,f,p,t,32);finish(c,w,h,p)
+ })
 }
