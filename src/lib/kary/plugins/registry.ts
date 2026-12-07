@@ -1,13 +1,19 @@
 import { importLyricsFilePlugin } from './lyrics/import-file'
 import { exportLyricsPlugin } from './lyrics/export-lyrics'
 import { lrclibPlugin } from './lyrics/lrclib'
+import { detectBpmPlugin } from './audio/detect-bpm'
 import type { KaryPlugin, PluginCategory } from './types'
 
 /**
  * Built-in plugins. Ordered from simplest/offline to heavier/networked ones.
  * Future engines (separation, transcription, visual templates) are added here.
  */
-export const plugins: KaryPlugin[] = [importLyricsFilePlugin, exportLyricsPlugin, lrclibPlugin]
+export const plugins: KaryPlugin[] = [
+	importLyricsFilePlugin,
+	exportLyricsPlugin,
+	lrclibPlugin,
+	detectBpmPlugin,
+]
 
 export const pluginCategoryLabels: Record<PluginCategory, { pt: string; en: string }> = {
 	lyrics: { pt: 'Letra', en: 'Lyrics' },

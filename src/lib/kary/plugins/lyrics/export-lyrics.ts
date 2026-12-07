@@ -64,7 +64,7 @@ export const exportLyricsPlugin: KaryPlugin = {
 			ctx.downloadText(`${base}.txt`, text)
 			return {
 				kind: 'message',
-				message: `Texto exportado: ${base}.txt (versão ${versionLabel}).`,
+				message: `Texto exportado — versão ${versionLabel}: ${base}.txt`,
 				tone: 'success',
 			}
 		}
@@ -87,7 +87,7 @@ export const exportLyricsPlugin: KaryPlugin = {
 		const words = lrc.wordTimedLines > 0 ? ` e ${lrc.wordTimedLines} com tempos por palavra` : ''
 		return {
 			kind: 'message',
-			message: `LRC exportado: ${base}.lrc — ${lrc.timedLines} linha(s) sincronizada(s)${words} (versão ${versionLabel}).`,
+			message: `LRC exportado — versão ${versionLabel}: ${base}.lrc (${lrc.timedLines} linha(s) sincronizada(s)${words})`,
 			tone: 'success',
 		}
 	},

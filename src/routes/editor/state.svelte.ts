@@ -27,7 +27,7 @@ import { prepareLines, type Segment } from '$lib/kary/lyrics/layout'
 import { createTombstone, reconcile } from '$lib/kary/lyrics/reconcile'
 import { fillMissingLineEnds } from '$lib/kary/lyrics/line-ends'
 import { SvelteMap } from 'svelte/reactivity'
-import { extractWaveform, type WaveformData } from './timeline/waveform'
+import { decodeMonoAudio, extractWaveform, type WaveformData } from './timeline/waveform'
 import toast from 'svelte-french-toast'
 
 /** Editor-wide reactive state shared across editor tabs. */
@@ -323,6 +323,28 @@ export function createPluginContext(): PluginContext | null {
 		},
 		setActiveLyrics(which) {
 			setActiveLyrics(which)
+		},
+		applyTempo(bpm, anchor) {
+			const target = editorState.project
+			if (!target || !Number.isFinite(bpm) || bpm <= 0) return
+			pushUndo('plugin')
+			target.tempo.bpm = bpm
+			if (anchor != null && Number.isFinite(anchor)) target.tempo.anchor = anchor
+			markDirty()
+		},
+		async readMonoAudio() {
+			const project = editorState.project
+			if (!project) return null
+			const entry = project.audio.find((a) => a.enabled) ?? project.audio[0]
+			if (!entry) return null
+			const file = editorState.mediaFiles.get(entry.path)
+			if (!file) return null
+			try {
+				const { samples, sampleRate, duration } = await decodeMonoAudio(file)
+				return { samples, sampleRate, duration }
+			} catch {
+				return null
+			}
 		},
 		downloadText(filename, content, mime = 'text/plain') {
 			const blob = new Blob([content], { type: `${mime};charset=utf-8` })

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte'
-	import { appSettings, createPluginContext, runPluginUpdate } from './state.svelte'
+	import { appSettings, createPluginContext, editorState, runPluginUpdate } from './state.svelte'
 	import { pluginCategoryLabels, plugins } from '$lib/kary/plugins/registry'
 	import type { KaryPlugin, PluginOption, PluginResult, PluginValue } from '$lib/kary/plugins/types'
 
@@ -97,6 +97,21 @@
 				)}
 			</p>
 		</div>
+		{#if appSettings.parodyMode && editorState.project}
+			<div class="flex shrink-0 items-center gap-1.5 text-[11px]">
+				<span class="text-zinc-500">{t('versão ativa', 'active version')}</span>
+				<span
+					class="rounded-full px-2 py-0.5 font-medium ring-1 ring-inset
+						{editorState.project.activeLyrics === 'parody'
+						? 'bg-pink-950 text-pink-200 ring-pink-700'
+						: 'bg-sky-950 text-sky-200 ring-sky-800'}"
+				>
+					{editorState.project.activeLyrics === 'parody'
+						? t('Paródia', 'Parody')
+						: t('Original', 'Original')}
+				</span>
+			</div>
+		{/if}
 	</header>
 
 	<div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[220px_1fr]">

@@ -34,6 +34,14 @@ export interface PluginOption {
 
 export type PluginTone = 'info' | 'success' | 'error'
 
+/** Decoded mono mix of an audio track, for local DSP plugins. */
+export interface MonoAudioData {
+	/** Mono samples (channels averaged). */
+	samples: Float32Array
+	sampleRate: number
+	duration: number
+}
+
 export type PluginResult =
 	| { kind: 'message'; message: string; tone?: PluginTone }
 	| { kind: 'options'; title: string; options: PluginOption[] }
@@ -46,6 +54,10 @@ export interface PluginContext {
 	/** Replace a lyrics version; when timings are supplied they replace the old ones. */
 	applyLyrics(which: ActiveLyrics, text: string, timings?: LineTiming[], source?: string): void
 	setActiveLyrics(which: ActiveLyrics): void
+	/** Set the project tempo (BPM and optional beat-grid anchor), undoable. */
+	applyTempo(bpm: number, anchor?: number): void
+	/** Decoded mono mix of the first enabled audio track, for local analysis. */
+	readMonoAudio(): Promise<MonoAudioData | null>
 	/** Offer a text file to the browser as a download (export plugins). */
 	downloadText(filename: string, content: string, mime?: string): void
 	notify(message: string, tone?: PluginTone): void
