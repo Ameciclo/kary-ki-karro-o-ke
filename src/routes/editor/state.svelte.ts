@@ -38,7 +38,7 @@ import toast from 'svelte-french-toast'
 export const editorState = $state<{
 	projectId: string | null
 	project: Project | null
-	activeTab: 'lyrics' | 'media' | 'timing' | 'plugins' | 'settings'
+	activeTab: 'lyrics' | 'media' | 'timing' | 'plugins' | 'services' | 'settings'
 	playing: boolean
 	playbackRate: number
 	currentTime: number

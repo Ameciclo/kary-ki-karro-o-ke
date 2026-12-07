@@ -26,6 +26,7 @@
 	import TimingPanel from './TimingPanel.svelte'
 	import LyricsModeBar from './LyricsModeBar.svelte'
 	import PluginsPanel from './PluginsPanel.svelte'
+	import ServicesPanel from './ServicesPanel.svelte'
 	import SettingsPanel from './SettingsPanel.svelte'
 	import Preview from './Preview.svelte'
 	import ProblemsPanel from './ProblemsPanel.svelte'
@@ -326,7 +327,7 @@
 				{/if}
 			</div>
 
-			{#each [{ id: 'lyrics', pt: 'Letra', en: 'Lyrics' }, { id: 'media', pt: 'Mídia', en: 'Media' }, { id: 'timing', pt: 'Sincronia', en: 'Timing' }, { id: 'plugins', pt: 'Plugins', en: 'Plugins' }, { id: 'settings', pt: 'Config.', en: 'Settings' }] as tab (tab.id)}
+			{#each [{ id: 'lyrics', pt: 'Letra', en: 'Lyrics' }, { id: 'media', pt: 'Mídia', en: 'Media' }, { id: 'timing', pt: 'Sincronia', en: 'Timing' }, { id: 'plugins', pt: 'Plugins', en: 'Plugins' }, { id: 'services', pt: 'Serviços', en: 'Services' }, { id: 'settings', pt: 'Config.', en: 'Settings' }] as tab (tab.id)}
 				<button
 					class="flex-1 cursor-pointer px-3 py-2 text-sm font-medium transition-colors {editorState.activeTab ===
 					tab.id
@@ -352,6 +353,8 @@
 				<TimingPanel />
 			{:else if editorState.activeTab === 'plugins'}
 				<PluginsPanel />
+			{:else if editorState.activeTab === 'services'}
+				<ServicesPanel />
 			{:else}
 				<SettingsPanel />
 			{/if}
