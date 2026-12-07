@@ -16,6 +16,13 @@ layers {
         name "skyfall.mp4"
         volume 0.0
     }
+    animation {
+        theme "waves"
+        color1 "#312e81"
+        color2 "#0e7490"
+        speed 1.5
+        seed 424242
+    }
 }
 
 audio {
@@ -96,7 +103,7 @@ describe('KDL serialization', () => {
 
 	it('deserializes layers', () => {
 		const project = deserializeProject(sampleKdl)
-		expect(project.layers).toHaveLength(2)
+		expect(project.layers).toHaveLength(3)
 		expect(project.layers[0]).toEqual({
 			kind: 'color',
 			color: '#000000',
@@ -113,6 +120,22 @@ describe('KDL serialization', () => {
 			opacity: 1,
 			startTime: 0,
 		})
+		expect(project.layers[2]).toEqual({
+			kind: 'animation',
+			enabled: true,
+			theme: 'waves',
+			color1: '#312e81',
+			color2: '#0e7490',
+			speed: 1.5,
+			seed: 424242,
+			opacity: 1,
+		})
+	})
+
+	it('falls back to the aurora theme for unknown animation themes', () => {
+		const project = deserializeProject(sampleKdl.replace('theme "waves"', 'theme "does-not-exist"'))
+		const animation = project.layers.find((l) => l.kind === 'animation')
+		expect(animation && animation.kind === 'animation' ? animation.theme : null).toBe('aurora')
 	})
 
 	it('deserializes audio', () => {

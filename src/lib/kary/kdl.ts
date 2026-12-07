@@ -15,6 +15,8 @@ import {
 	defaultTextElement,
 } from './defaults'
 import type {
+	AnimationLayer,
+	AnimationTheme,
 	AudioEntry,
 	BackgroundLayer,
 	ColorLayer,
@@ -144,6 +146,22 @@ function readLayers(doc: Document): BackgroundLayer[] {
 				x: Number(node.children?.findNodeByName('x')?.getArgument(0) ?? 0),
 				y: Number(node.children?.findNodeByName('y')?.getArgument(0) ?? 0),
 				rotation: Number(node.children?.findNodeByName('rotation')?.getArgument(0) ?? 0),
+			}
+			result.push(layer)
+		} else if (name === 'animation') {
+			const themeArg = String(node.children?.findNodeByName('theme')?.getArgument(0) ?? 'aurora')
+			const themes: AnimationTheme[] = ['aurora', 'waves', 'particles', 'starfield', 'bubbles']
+			const layer: AnimationLayer = {
+				kind: 'animation',
+				enabled: node.children?.findNodeByName('enabled')?.getArgument(0) !== false,
+				theme: themes.includes(themeArg as AnimationTheme)
+					? (themeArg as AnimationTheme)
+					: 'aurora',
+				color1: String(node.children?.findNodeByName('color1')?.getArgument(0) ?? '#312e81'),
+				color2: String(node.children?.findNodeByName('color2')?.getArgument(0) ?? '#0e7490'),
+				speed: Number(node.children?.findNodeByName('speed')?.getArgument(0) ?? 1),
+				seed: Number(node.children?.findNodeByName('seed')?.getArgument(0) ?? 0),
+				opacity: Number(node.children?.findNodeByName('opacity')?.getArgument(0) ?? 1),
 			}
 			result.push(layer)
 		}
@@ -583,6 +601,19 @@ function buildLayers(layers: BackgroundLayer[]): Node {
 				if (layer.x) child.appendNode(nodeWithArg('x', layer.x))
 				if (layer.y) child.appendNode(nodeWithArg('y', layer.y))
 				if (layer.rotation) child.appendNode(nodeWithArg('rotation', layer.rotation))
+				node.appendNode(child)
+				break
+			}
+			case 'animation': {
+				const child = Node.create('animation')
+				child.children = new Document()
+				child.appendNode(nodeWithArg('theme', layer.theme))
+				child.appendNode(nodeWithArg('color1', layer.color1))
+				child.appendNode(nodeWithArg('color2', layer.color2))
+				if (layer.speed !== 1) child.appendNode(nodeWithArg('speed', layer.speed))
+				child.appendNode(nodeWithArg('seed', layer.seed))
+				if (!layer.enabled) child.appendNode(nodeWithArg('enabled', false))
+				if (layer.opacity !== 1) child.appendNode(nodeWithArg('opacity', layer.opacity))
 				node.appendNode(child)
 				break
 			}

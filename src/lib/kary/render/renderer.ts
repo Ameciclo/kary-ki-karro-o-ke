@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------
 
 import type {
+	BgAnimationDef,
 	BgGradientDef,
 	BgImageDef,
 	BgVideoDef,
@@ -24,6 +25,7 @@ import type { BackdropBlurMode, Style } from '../kary'
 import { getFontString } from '../font'
 import { gapRendersSpace, lineContentWidth, lineTextLeft, spaceGapWidth } from '../lyrics/measure'
 import { mixOklab, parseCssColor } from './color'
+import { drawAnimation } from './animation'
 
 /** Both context flavors share the full 2D drawing API surface we use. */
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -139,7 +141,7 @@ export class ProgramRenderer {
 		if (time < this.lastTime) this.reset()
 		this.lastTime = time
 		this.advanceInstructions(time)
-		this.drawBackground()
+		this.drawBackground(time)
 		this.drawTextOverlay(time)
 		this.drawTextElements(time)
 		this.drawWidgets(time)
@@ -319,7 +321,7 @@ export class ProgramRenderer {
 	// Background rendering
 	// ---------------------------------------------------------------------------
 
-	private drawBackground(): void {
+	private drawBackground(time: number): void {
 		const c = this.ctx
 		c.clearRect(0, 0, this.width, this.height)
 
@@ -347,6 +349,9 @@ export class ProgramRenderer {
 				case 'video':
 					this.drawVideoLayer(c, layer)
 					break
+				case 'animation':
+					this.drawAnimationLayer(c, layer, time)
+					break
 			}
 
 			c.restore()
@@ -356,6 +361,19 @@ export class ProgramRenderer {
 			c.fillStyle = '#000000'
 			c.fillRect(0, 0, this.width, this.height)
 		}
+	}
+
+	private drawAnimationLayer(c: Ctx2D, layer: BgAnimationDef, time: number): void {
+		drawAnimation(layer.theme, {
+			ctx: c,
+			width: this.width,
+			height: this.height,
+			time,
+			seed: layer.seed,
+			speed: layer.speed > 0 ? layer.speed : 1,
+			color1: layer.color1,
+			color2: layer.color2,
+		})
 	}
 
 	private drawGradientLayer(c: Ctx2D, layer: BgGradientDef): void {

@@ -154,6 +154,20 @@ export function compile(project: Project, mediaDuration: number, fps: number): P
 					},
 				}
 				break
+			case 'animation':
+				bgInstr = {
+					op: 'BG_LAYER',
+					layer: {
+						kind: 'animation',
+						theme: layer.theme,
+						color1: layer.color1,
+						color2: layer.color2,
+						speed: layer.speed,
+						seed: layer.seed,
+						opacity: layer.opacity,
+					},
+				}
+				break
 		}
 		setup.push(bgInstr)
 	}

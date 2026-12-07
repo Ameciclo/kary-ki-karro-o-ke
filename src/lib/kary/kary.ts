@@ -47,10 +47,13 @@ export interface Tempo {
 // Background layers (visual, composited bottom-to-top)
 // ---------------------------------------------------------------------------
 
-export type BackgroundLayer = ColorLayer | GradientLayer | VideoLayer | ImageLayer
+export type BackgroundLayer = ColorLayer | GradientLayer | VideoLayer | ImageLayer | AnimationLayer
 
 /** How a layer's backdrop blur is masked: by the layer's own alpha, or the whole screen. */
 export type BackdropBlurMode = 'alpha' | 'screen'
+
+/** Procedural background animation themes. */
+export type AnimationTheme = 'aurora' | 'waves' | 'particles' | 'starfield' | 'bubbles'
 
 export interface ColorLayer {
 	kind: 'color'
@@ -102,6 +105,21 @@ export interface ImageLayer {
 	y: number
 	/** Rotation in degrees. */
 	rotation: number
+}
+
+/** Procedurally animated background (deterministic: same seed, same frames). */
+export interface AnimationLayer {
+	kind: 'animation'
+	enabled: boolean
+	theme: AnimationTheme
+	/** Palette color the theme mixes (exact use depends on the theme). */
+	color1: string
+	color2: string
+	/** Speed multiplier; 1 = normal. */
+	speed: number
+	/** Deterministic seed — same seed always renders the same animation. */
+	seed: number
+	opacity: number
 }
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,6 @@
 import type {
+	AnimationLayer,
+	AnimationTheme,
 	ColorLayer,
 	Countdown,
 	GradientLayer,
@@ -39,6 +41,16 @@ export const defaultGradientLayer: GradientLayer = {
 	opacity: 1,
 	backdropBlur: 0,
 	backdropBlurMode: 'alpha',
+}
+
+export const defaultAnimationLayer: Omit<AnimationLayer, 'seed'> = {
+	kind: 'animation',
+	enabled: true,
+	theme: 'aurora',
+	color1: '#312e81',
+	color2: '#0e7490',
+	speed: 1,
+	opacity: 1,
 }
 
 export const defaultOverlay: Overlay = {

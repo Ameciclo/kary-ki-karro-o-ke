@@ -95,6 +95,36 @@ describe('compile', () => {
 		}
 	})
 
+	it('emits BG_LAYER for an animation layer', () => {
+		const project = makeProject({
+			layers: [
+				{
+					kind: 'animation',
+					enabled: true,
+					theme: 'particles',
+					color1: '#111827',
+					color2: '#38bdf8',
+					speed: 1.5,
+					seed: 777,
+					opacity: 0.8,
+				},
+			],
+		})
+		const program = compile(project, 10, 30)
+
+		const bgInstr = program.setup.find((i) => i.op === 'BG_LAYER')
+		expect(bgInstr).toBeDefined()
+		if (bgInstr?.op === 'BG_LAYER') {
+			expect(bgInstr.layer.kind).toBe('animation')
+			if (bgInstr.layer.kind === 'animation') {
+				expect(bgInstr.layer.theme).toBe('particles')
+				expect(bgInstr.layer.seed).toBe(777)
+				expect(bgInstr.layer.speed).toBe(1.5)
+				expect(bgInstr.layer.opacity).toBe(0.8)
+			}
+		}
+	})
+
 	it('emits AUDIO instruction for enabled audio', () => {
 		const project = makeProject({
 			audio: [

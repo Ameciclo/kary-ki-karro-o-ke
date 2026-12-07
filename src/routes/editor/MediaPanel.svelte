@@ -7,12 +7,18 @@
 	import MusicNotesIcon from 'phosphor-svelte/lib/MusicNotesIcon'
 	import PlusIcon from 'phosphor-svelte/lib/PlusIcon'
 	import PlayIcon from 'phosphor-svelte/lib/PlayIcon'
+	import SparkleIcon from 'phosphor-svelte/lib/SparkleIcon'
 	import StopIcon from 'phosphor-svelte/lib/StopIcon'
 	import TrashIcon from 'phosphor-svelte/lib/TrashIcon'
 	import VideoIcon from 'phosphor-svelte/lib/VideoIcon'
 	import toast from 'svelte-french-toast'
-	import { defaultColorLayer, defaultGradientLayer } from '$lib/kary/defaults'
-	import type { BackgroundLayer } from '$lib/kary/kary'
+	import {
+		defaultAnimationLayer,
+		defaultColorLayer,
+		defaultGradientLayer,
+	} from '$lib/kary/defaults'
+	import { animationThemes } from '$lib/kary/render/animation'
+	import type { AnimationTheme, BackgroundLayer } from '$lib/kary/kary'
 	import {
 		addMediaFile,
 		editorState,
@@ -114,6 +120,16 @@
 		markDirty()
 	}
 
+	function addAnimationLayer() {
+		if (!editorState.project) return
+		// A fresh seed every time, so two animation layers differ by default.
+		editorState.project.layers.push({
+			...defaultAnimationLayer,
+			seed: Math.floor(Math.random() * 1_000_000),
+		})
+		markDirty()
+	}
+
 	function handleDragStart(index: number) {
 		dragIndex = index
 	}
@@ -139,6 +155,8 @@
 				return layer.name || 'Video'
 			case 'image':
 				return layer.name || 'Image'
+			case 'animation':
+				return 'Animação'
 		}
 	}
 </script>
@@ -179,6 +197,8 @@
 								<VideoIcon class="size-5 shrink-0 text-zinc-400" weight="bold" />
 							{:else if layer.kind === 'image'}
 								<ImageIcon class="size-5 shrink-0 text-zinc-400" weight="bold" />
+							{:else if layer.kind === 'animation'}
+								<SparkleIcon class="size-5 shrink-0 text-zinc-400" weight="bold" />
 							{/if}
 
 							<div class="min-w-0 flex-1">
@@ -657,6 +677,92 @@
 									<p class="text-xs text-zinc-500">{formatBytes(size)}</p>
 								{/if}
 							{/if}
+							{#if layer.kind === 'animation'}
+								<!-- Theme -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Tema</span>
+									<select
+										class="flex-1 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.theme}
+										onchange={(e) => {
+											layer.theme = e.currentTarget.value as AnimationTheme
+											markDirty()
+										}}
+									>
+										{#each animationThemes as theme (theme.id)}
+											<option value={theme.id}>{theme.label}</option>
+										{/each}
+									</select>
+								</label>
+								<!-- Colors -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Fundo</span>
+									<input
+										type="color"
+										class="h-7 w-7 shrink-0 cursor-pointer rounded border border-zinc-600 bg-zinc-800"
+										value={layer.color1}
+										oninput={(e) => {
+											layer.color1 = e.currentTarget.value
+											markDirty()
+										}}
+									/>
+									<span class="w-16 text-xs text-zinc-400">Detalhe</span>
+									<input
+										type="color"
+										class="h-7 w-7 shrink-0 cursor-pointer rounded border border-zinc-600 bg-zinc-800"
+										value={layer.color2}
+										oninput={(e) => {
+											layer.color2 = e.currentTarget.value
+											markDirty()
+										}}
+									/>
+								</label>
+								<!-- Speed -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Velocidade</span>
+									<input
+										type="range"
+										min="0.25"
+										max="3"
+										step="0.25"
+										class="flex-1"
+										value={layer.speed}
+										oninput={(e) => {
+											layer.speed = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<span class="w-10 text-right text-xs text-zinc-400 tabular-nums"
+										>{layer.speed}x</span
+									>
+								</label>
+								<!-- Seed -->
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400">Seed</span>
+									<input
+										type="number"
+										min="0"
+										step="1"
+										class="w-24 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
+										value={layer.seed}
+										oninput={(e) => {
+											layer.seed = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<button
+										class="cursor-pointer rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-300 transition-colors hover:bg-zinc-600"
+										title="Gera uma nova variação aleatória do mesmo tema"
+										onclick={() => {
+											layer.seed = Math.floor(Math.random() * 1_000_000)
+											markDirty()
+										}}
+									>
+										Variação
+									</button>
+									<span class="text-xs text-zinc-500">mesma seed = mesma animação</span>
+								</label>
+							{/if}
 
 							<!-- Opacity (all layers) -->
 							<label class="flex items-center gap-2">
@@ -710,6 +816,14 @@
 						<PlusIcon class="size-3" weight="bold" />
 						Gradient
 					</button>
+					<button
+						class="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded bg-zinc-700 px-2 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-600"
+						onclick={addAnimationLayer}
+						title="Fundo animado gerado no próprio navegador (aurora, ondas, partículas...) — determinístico, prévia e exportação iguais"
+					>
+						<PlusIcon class="size-3" weight="bold" />
+						Animação
+					</button>
 				</div>
 			</fieldset>
 
@@ -736,7 +850,10 @@
 										markDirty(true)
 									}}
 								/>
-								<p class="truncate px-1 text-xs text-zinc-500" title={entry.path}>{entry.path}{#if size != null} · {formatBytes(size)}{/if}</p>
+								<p class="truncate px-1 text-xs text-zinc-500" title={entry.path}>
+									{entry.path}{#if size != null}
+										· {formatBytes(size)}{/if}
+								</p>
 							</div>
 
 							<div class="flex shrink-0 items-center gap-1">

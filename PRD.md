@@ -255,7 +255,13 @@ As ferramentas de paródia ficam atrás de um **Modo paródia** (persistido em `
 
 LRC importado normalmente traz apenas tempos de início. A ferramenta **Preencher fins** (aba Sincronia) dá a cada linha sem fim explícito um fim derivado do início da próxima linha (ou da duração da mídia, para a última), ignorando inícios sobrepostos para não gerar durações nulas; é uma única entrada do desfazer/refazer. **Criar espaço** desloca rigidamente tudo que começa a partir do playhead (linhas, textos, contagens, bordas fixadas de interlúdio) para abrir — ou, com valor negativo, fechar — um vão entre duas frases, útil ao inserir um verso ou pausa extra na paródia. Forced-alignment (Stable-ts/CTC) permanece planejado como plugin posterior (fase 4).
 
-O diagnóstico por linha do modo paródia vive **dentro do editor de letras**: o gutter da coluna da paródia mostra, ao lado do número da linha, o delta de sílabas em relação à original (`+2`, `-1`; linhas equilibradas ficam limpas), e uma única barra de resumo acima dos editores concentra totais de linhas, sílabas e o delta geral — sem tabela duplicada.
+O diagnóstico por linha do modo paródia vive **dentro do editor de letras**: o gutter da coluna da paródia mostra, ao lado do número da linha, o delta de sílabas em relação à original (`+2`, `-1`; linhas equilibradas ficam limpas), e uma única barra de resumo acima dos editores concentra totais de linhas, sílabas e o delta geral — sem tabela duplicada. A exibição tem um toggle ("Diferença silábica") e fica em âmbar.
+
+Ferramentas de sincronia na aba Sincronia, todas undoáveis: **Preencher fins** (fim derivado do início da próxima linha), **Criar espaço** (desloca rigidamente tudo a partir do playhead; valor negativo fecha), **Distribuir** (alinhamento aproximado por âncoras: com o trecho selecionado e as duas pontas marcadas com X, espalha as linhas intermediárias proporcionalmente às sílabas — estimativa textual, ajuste fino manual depois) e **Expandir Nx** no editor de letras (converte `[Refrão 2x]`/`(2x)` em linhas separadas, uma ocorrência por vez, para sincronizar cada repetição; os novos versos ficam sem tempo até copiar/colar a sincronia).
+
+### Animação de fundo
+
+Camada de fundo `animation` (aba Mídia → "Animação") com temas procedurais: aurora, ondas, partículas, estrelas e bolhas — paleta de duas cores, velocidade e seed. É gerada no próprio navegador, sem imagem nem rede, e é **determinística**: mesma seed → mesmos quadros, então prévia e exportação são idênticas (o renderizador é o mesmo `ProgramRenderer`, sem estado oculto — cada quadro é função pura de tempo+seed). Serializada em KDL como `animation { theme color1 color2 speed seed }`.
 
 ### Modelo conceitual de dados
 

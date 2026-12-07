@@ -15,7 +15,7 @@
 //     native renderer could consume the same program.
 // ---------------------------------------------------------------------------
 
-import type { BackdropBlurMode, Style } from '../kary'
+import type { AnimationTheme, BackdropBlurMode, Style } from '../kary'
 import type { GapKind } from '../lyrics/ast'
 
 // ---------------------------------------------------------------------------
@@ -63,7 +63,17 @@ export interface BgImageDef {
 	rotation: number
 }
 
-export type BgLayerDef = BgColorDef | BgGradientDef | BgVideoDef | BgImageDef
+export interface BgAnimationDef {
+	kind: 'animation'
+	theme: AnimationTheme
+	color1: string
+	color2: string
+	speed: number
+	seed: number
+	opacity: number
+}
+
+export type BgLayerDef = BgColorDef | BgGradientDef | BgVideoDef | BgImageDef | BgAnimationDef
 
 // ---------------------------------------------------------------------------
 // Fill specification (partial-fill timing for a drawn line)
