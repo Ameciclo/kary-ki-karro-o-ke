@@ -2,6 +2,7 @@
 	import { onDestroy } from 'svelte'
 	import type { LineTiming } from '$lib/kary/kary'
 	import type { LyricLineNode, SectionNode } from '$lib/kary/lyrics/ast'
+	import { distributeBetweenAnchors } from '$lib/kary/lyrics/distribute'
 	import {
 		appSettings,
 		editorState,
@@ -199,6 +200,63 @@
 			lt.wordTimings = src.wordTimings.map((w) => ({ offset: w.offset, duration: w.duration }))
 		}
 		markDirty()
+	}
+
+	// -----------------------------------------------------------------------
+	// Distribute between anchors
+	// -----------------------------------------------------------------------
+
+	function canDistributeSelection(): boolean {
+		const r = selectedRange()
+		if (!r || r.end - r.start < 1) return false
+		const first = getLineTiming(lyricRows[r.start].lyricIndex)
+		const last = getLineTiming(lyricRows[r.end].lyricIndex)
+		return first != null && last != null && last.start > first.start
+	}
+
+	function distributeSelection(): void {
+		const r = selectedRange()
+		if (!r || !canDistributeSelection()) {
+			distributeNotice =
+				'Marque o início da 1ª e da última linha do trecho (tecla X) e selecione-o (Shift+clique)'
+			return
+		}
+
+		const lines = lyricRows.slice(r.start, r.end + 1).map((row) => ({
+			lineIndex: row.lyricIndex,
+			text: row.node.text,
+			start: getLineTiming(row.lyricIndex)?.start,
+		}))
+
+		const result = distributeBetweenAnchors(lines)
+		if (!result) {
+			distributeNotice = 'Âncoras insuficientes ou em ordem errada'
+			return
+		}
+
+		pushUndo()
+		for (const row of lyricRows.slice(r.start, r.end + 1)) {
+			const lt = getOrCreateLineTiming(row.lyricIndex)
+			const start = result.starts.get(row.lyricIndex)
+			if (start != null) lt.start = start
+			// Intermediate lines get a fresh span; stale word timings no longer fit.
+			if (row.lyricIndex !== lines[lines.length - 1].lineIndex) {
+				const duration = result.durations.get(row.lyricIndex)
+				if (duration != null) lt.duration = duration
+				lt.wordTimings = []
+			}
+		}
+		markDirty()
+
+		const count = r.end - r.start + 1
+		const first = formatTime(result.starts.get(lines[0].lineIndex)!)
+		const last = formatTime(result.starts.get(lines[lines.length - 1].lineIndex)!)
+		distributeNotice = `${count} linha(s) distribuídas entre ${first} e ${last} (por sílabas) — ajuste fino manualmente`
+		if (fillNoticeTimeout != null) clearTimeout(fillNoticeTimeout)
+		fillNoticeTimeout = setTimeout(() => {
+			distributeNotice = ''
+			fillNoticeTimeout = null
+		}, 8000)
 	}
 
 	function clearAllTimings(): void {
@@ -610,6 +668,7 @@
 
 	let gapSeconds = $state(2)
 	let gapNotice = $state('')
+	let distributeNotice = $state('')
 
 	function handleCreateSpace(): void {
 		const seconds = Number(gapSeconds)
@@ -729,6 +788,16 @@
 						title="Cola na linha selecionada começando no tempo atual do player (desloca para onde você está na música)"
 						>Colar no tempo atual</button
 					>
+					<button
+						class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
+						disabled={!canDistributeSelection()}
+						onclick={distributeSelection}
+						title="Espalha as linhas do trecho selecionado entre a 1ª e a última âncoras, proporcional às sílabas de cada linha. Marque os tempos das duas pontas com X, selecione o trecho (Shift+clique) e clique aqui."
+						>Distribuir</button
+					>
+					{#if distributeNotice}
+						<span class="text-[11px] {accent.clock}">{distributeNotice}</span>
+					{/if}
 					<button
 						class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
 						disabled={editorState.project.timing.length === 0}
