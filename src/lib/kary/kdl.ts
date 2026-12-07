@@ -62,6 +62,8 @@ export function deserializeProject(kdlText: string): Project {
 		overlay: readOverlay(doc),
 		style: readStyle(doc),
 		lyrics: readLyrics(doc),
+		parodyLyrics: readParodyLyrics(doc),
+		activeLyrics: readActiveLyrics(doc),
 		timing: readTimings(doc),
 		textElements: readTextElements(doc),
 		interludes: readInterludes(doc),
@@ -73,10 +75,12 @@ export function deserializeProject(kdlText: string): Project {
 function readMetadata(doc: Document): Metadata {
 	const meta = doc.findNodeByName('meta')
 	if (!meta?.children) return { ...defaultMetadata }
+	const source = meta.children.findNodeByName('source')?.getArgument(0)
 	return {
 		title: String(meta.children.findNodeByName('title')?.getArgument(0) ?? ''),
 		artist: String(meta.children.findNodeByName('artist')?.getArgument(0) ?? ''),
 		creator: String(meta.children.findNodeByName('creator')?.getArgument(0) ?? ''),
+		...(source ? { source: String(source) } : {}),
 	}
 }
 
@@ -310,6 +314,18 @@ function readLyrics(doc: Document): string {
 	return String(node.getArgument(0) ?? '')
 }
 
+function readParodyLyrics(doc: Document): string {
+	const node = doc.findNodeByName('parody-lyrics')
+	if (!node) return ''
+	return String(node.getArgument(0) ?? '')
+}
+
+function readActiveLyrics(doc: Document): 'original' | 'parody' {
+	const node = doc.findNodeByName('active-lyrics')
+	const v = node?.getArgument(0)
+	return v === 'parody' ? 'parody' : 'original'
+}
+
 function readTimings(doc: Document): LineTiming[] {
 	const node = doc.findNodeByName('timings')
 	if (!node?.children) return []
@@ -459,6 +475,12 @@ export function serializeProject(project: Project): string {
 	doc.appendNode(buildOverlay(project.overlay))
 	doc.appendNode(buildStyle(project.style))
 	doc.appendNode(buildLyrics(project.lyrics))
+	if (project.parodyLyrics) {
+		doc.appendNode(buildParodyLyrics(project.parodyLyrics))
+	}
+	if (project.activeLyrics === 'parody') {
+		doc.appendNode(nodeWithArg('active-lyrics', 'parody'))
+	}
 	doc.appendNode(buildTimings(project.timing))
 	if (project.textElements.length > 0) {
 		doc.appendNode(buildTextElements(project.textElements))
@@ -494,6 +516,9 @@ function buildMetadata(meta: Metadata): Node {
 	node.appendNode(nodeWithArg('artist', meta.artist))
 	if (meta.creator) {
 		node.appendNode(nodeWithArg('creator', meta.creator))
+	}
+	if (meta.source) {
+		node.appendNode(nodeWithArg('source', meta.source))
 	}
 	return node
 }
@@ -679,6 +704,13 @@ function buildLyrics(lyrics: string): Node {
 	node.addArgument(lyrics)
 	// Use KDL v2 multi-line string syntax for clean, human-readable output.
 	// representation is the raw source text; format() uses it directly.
+	node.entries[node.entries.length - 1].value.representation = `"""\n${lyrics}\n"""`
+	return node
+}
+
+function buildParodyLyrics(lyrics: string): Node {
+	const node = Node.create('parody-lyrics')
+	node.addArgument(lyrics)
 	node.entries[node.entries.length - 1].value.representation = `"""\n${lyrics}\n"""`
 	return node
 }

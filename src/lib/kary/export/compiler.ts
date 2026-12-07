@@ -172,8 +172,9 @@ export function compile(project: Project, mediaDuration: number, fps: number): P
 	// --- Timed instructions ---
 	const events: TimedInstr[] = []
 
-	// Parse lyrics and prepare segments
-	const doc = parseLyrics(project.lyrics)
+	// Parse lyrics and prepare segments (use the active lyrics version)
+	const activeLyrics = project.activeLyrics === 'parody' ? project.parodyLyrics : project.lyrics
+	const doc = parseLyrics(activeLyrics)
 	const segments = prepareLines(doc.nodes, project.timing, mediaDuration)
 
 	if (segments.length > 0 && project.timing.length > 0) {

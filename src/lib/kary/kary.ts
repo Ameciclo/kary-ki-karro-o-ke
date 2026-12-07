@@ -1,10 +1,18 @@
+/** Which lyrics version is the active/rendered one. */
+export type ActiveLyrics = 'original' | 'parody'
+
 export interface Project {
 	metadata: Metadata
 	layers: BackgroundLayer[]
 	audio: AudioEntry[]
 	overlay: Overlay
 	style: Style
+	/** Original lyrics (primary). Kept as `lyrics` for KDL/backward compat. */
 	lyrics: string
+	/** Parody/alternate lyrics authored by the user. Shares line timing with original by default. */
+	parodyLyrics: string
+	/** Which lyrics version is used for preview/export and timing editing. */
+	activeLyrics: ActiveLyrics
 	timing: LineTiming[]
 	textElements: TextElement[]
 	/** Optional manual timing overrides for `[interlude]` markers, keyed by ordinal. */
@@ -19,6 +27,8 @@ export interface Metadata {
 	title: string
 	artist: string
 	creator: string
+	/** Optional source/reference (URL, notes) for provenance. */
+	source?: string
 }
 
 /** Global song tempo driving the timeline beat/measure grid. */

@@ -141,6 +141,8 @@
 				overlay: { ...defaultOverlay },
 				style: { ...defaultStyle },
 				lyrics: '',
+				parodyLyrics: '',
+				activeLyrics: 'original',
 				timing: [],
 				textElements: [],
 				interludes: [],

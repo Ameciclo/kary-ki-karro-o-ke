@@ -77,14 +77,33 @@ export const layoutIssues: { list: LayoutIssue[] } = $state({ list: [] })
 // Parsed lyrics + layout (derived, cached — avoids re-parsing every frame)
 // ---------------------------------------------------------------------------
 
-/** Parsed lyrics document. Re-derived whenever project.lyrics changes. */
-const _parsedLyrics = $derived(editorState.project ? parseLyrics(editorState.project.lyrics) : null)
+/** Which lyrics text is currently active for timing/preview/export. */
+export function activeLyricsText(): string {
+	const p = editorState.project
+	if (!p) return ''
+	return p.activeLyrics === 'parody' ? p.parodyLyrics : p.lyrics
+}
+
+/** Parsed lyrics document for the ACTIVE lyrics. */
+const _parsedLyrics = $derived(editorState.project ? parseLyrics(activeLyricsText()) : null)
 export function parsedLyrics() {
 	return _parsedLyrics
 }
 
+/** Parsed original lyrics (for side-by-side / reference). */
+const _parsedOriginalLyrics = $derived(editorState.project ? parseLyrics(editorState.project.lyrics) : null)
+export function parsedOriginalLyrics() {
+	return _parsedOriginalLyrics
+}
+
+/** Parsed parody lyrics (for side-by-side / reference). */
+const _parsedParodyLyrics = $derived(editorState.project ? parseLyrics(editorState.project.parodyLyrics) : null)
+export function parsedParodyLyrics() {
+	return _parsedParodyLyrics
+}
+
 /**
- * Lyrics segments with resolved timings.
+ * Lyrics segments with resolved timings (for the ACTIVE lyrics).
  * Re-derived whenever lyrics, timing, or media duration changes.
  */
 const _lyricsSegments: Segment[] = $derived.by(() => {
@@ -103,15 +122,17 @@ export function lyricsSegments() {
 const timingTombstone = createTombstone()
 
 /**
- * Apply an edit to the lyrics text, remapping stored line/interlude timings so
- * each stays attached to its original line even when ordinals shift. Call this
- * instead of assigning `project.lyrics` directly.
+ * Apply an edit to the ACTIVE lyrics text, remapping stored line/interlude
+ * timings so each stays attached to its original line even when ordinals shift.
+ * Timings are shared across original/parody (line-sync is the default for parody).
  */
 export function updateLyrics(newText: string): void {
 	const project = editorState.project
-	if (!project || project.lyrics === newText) return
+	if (!project) return
+	const current = project.activeLyrics === 'parody' ? project.parodyLyrics : project.lyrics
+	if (current === newText) return
 
-	const oldNodes = parseLyrics(project.lyrics).nodes
+	const oldNodes = parseLyrics(current).nodes
 	const newNodes = parseLyrics(newText).nodes
 	const { timing, interludes } = reconcile(
 		oldNodes,
@@ -122,7 +143,41 @@ export function updateLyrics(newText: string): void {
 	)
 	project.timing = timing
 	project.interludes = interludes
-	project.lyrics = newText
+	if (project.activeLyrics === 'parody') project.parodyLyrics = newText
+	else project.lyrics = newText
+	markDirty()
+}
+
+/** Switch which lyrics version is active (timed/previewed/exported). */
+export function setActiveLyrics(which: 'original' | 'parody'): void {
+	const project = editorState.project
+	if (!project || project.activeLyrics === which) return
+	project.activeLyrics = which
+	markDirty()
+}
+
+/** Edit a specific lyrics version (used by side-by-side editor). */
+export function updateLyricsVersion(which: 'original' | 'parody', newText: string): void {
+	const project = editorState.project
+	if (!project) return
+	const current = which === 'parody' ? project.parodyLyrics : project.lyrics
+	if (current === newText) return
+	// Only remap timings when editing the active (timed) version.
+	if (project.activeLyrics === which) {
+		const oldNodes = parseLyrics(current).nodes
+		const newNodes = parseLyrics(newText).nodes
+		const { timing, interludes } = reconcile(
+			oldNodes,
+			newNodes,
+			project.timing,
+			project.interludes,
+			timingTombstone,
+		)
+		project.timing = timing
+		project.interludes = interludes
+	}
+	if (which === 'parody') project.parodyLyrics = newText
+	else project.lyrics = newText
 	markDirty()
 }
 
