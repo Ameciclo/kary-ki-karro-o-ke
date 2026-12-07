@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { appSettings } from '../state.svelte'
+
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	import type { TextElement } from '$lib/kary/kary'
 	import EditorPopover from '$lib/components/EditorPopover.svelte'
 	import { editorState, textElementEditor, markDirty, removeTextElement } from '../state.svelte'
@@ -31,7 +35,7 @@
 		<div class="space-y-4">
 			<!-- Content -->
 			<fieldset class="space-y-1">
-				<legend class="text-xs font-semibold text-zinc-400">Content</legend>
+				<legend class="text-xs font-semibold text-zinc-400">{t('Conteúdo', 'Content')}</legend>
 				<textarea
 					class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
 					rows="3"
@@ -42,7 +46,7 @@
 
 			<!-- Position -->
 			<fieldset class="space-y-1">
-				<legend class="text-xs font-semibold text-zinc-400">Position</legend>
+				<legend class="text-xs font-semibold text-zinc-400">{t('Posição', 'Position')}</legend>
 				<div class="grid grid-cols-2 gap-2">
 					<label class="block">
 						<span class="text-xs text-zinc-400">X</span>
@@ -73,10 +77,10 @@
 
 			<!-- Timing -->
 			<fieldset class="space-y-1">
-				<legend class="text-xs font-semibold text-zinc-400">Timing</legend>
+				<legend class="text-xs font-semibold text-zinc-400">{t('Tempo', 'Timing')}</legend>
 				<div class="grid grid-cols-2 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Start (s)</span>
+						<span class="text-xs text-zinc-400">{t('Início (s)', 'Start (s)')}</span>
 						<input
 							type="number"
 							class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -87,7 +91,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Duration (s)</span>
+						<span class="text-xs text-zinc-400">{t('Duração (s)', 'Duration (s)')}</span>
 						<input
 							type="number"
 							class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -100,7 +104,7 @@
 				</div>
 				<div class="grid grid-cols-2 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Fade In (s)</span>
+						<span class="text-xs text-zinc-400">{t('Fade de entrada (s)', 'Fade In (s)')}</span>
 						<input
 							type="number"
 							class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -111,7 +115,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Fade Out (s)</span>
+						<span class="text-xs text-zinc-400">{t('Fade de saída (s)', 'Fade Out (s)')}</span>
 						<input
 							type="number"
 							class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -126,9 +130,9 @@
 
 			<!-- Font -->
 			<fieldset class="space-y-1">
-				<legend class="text-xs font-semibold text-zinc-400">Font</legend>
+				<legend class="text-xs font-semibold text-zinc-400">{t('Fonte', 'Font')}</legend>
 				<label class="block">
-					<span class="text-xs text-zinc-400">Family</span>
+					<span class="text-xs text-zinc-400">{t('Família', 'Family')}</span>
 					<input
 						type="text"
 						class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -138,19 +142,19 @@
 				</label>
 				<div class="grid grid-cols-3 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Style</span>
+						<span class="text-xs text-zinc-400">{t('Estilo', 'Style')}</span>
 						<select
 							class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
 							bind:value={element.fontStyle}
 							onchange={markDirty}
 						>
-							<option value="normal">Normal</option>
-							<option value="italic">Italic</option>
-							<option value="oblique">Oblique</option>
+							<option value="normal">{t('Normal', 'Normal')}</option>
+							<option value="italic">{t('Itálico', 'Italic')}</option>
+							<option value="oblique">{t('Oblíquo', 'Oblique')}</option>
 						</select>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Weight</span>
+						<span class="text-xs text-zinc-400">{t('Peso', 'Weight')}</span>
 						<input
 							type="number"
 							class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -162,7 +166,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Size (px)</span>
+						<span class="text-xs text-zinc-400">{t('Tamanho (px)', 'Size (px)')}</span>
 						<input
 							type="number"
 							class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -177,10 +181,10 @@
 
 			<!-- Color -->
 			<fieldset class="space-y-1">
-				<legend class="text-xs font-semibold text-zinc-400">Color</legend>
+				<legend class="text-xs font-semibold text-zinc-400">{t('Cor', 'Color')}</legend>
 				<div class="grid grid-cols-2 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Text color</span>
+						<span class="text-xs text-zinc-400">{t('Cor do texto', 'Text color')}</span>
 						<input
 							type="color"
 							class="mt-1 h-8 w-full cursor-pointer rounded border border-zinc-600 bg-zinc-800"
@@ -189,7 +193,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Outline color</span>
+						<span class="text-xs text-zinc-400">{t('Cor do contorno', 'Outline color')}</span>
 						<input
 							type="color"
 							class="mt-1 h-8 w-full cursor-pointer rounded border border-zinc-600 bg-zinc-800"
@@ -199,7 +203,7 @@
 					</label>
 				</div>
 				<label class="block">
-					<span class="text-xs text-zinc-400">Outline width</span>
+					<span class="text-xs text-zinc-400">{t('Largura do contorno', 'Outline width')}</span>
 					<input
 						type="number"
 						class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -213,7 +217,7 @@
 
 			<!-- Opacity -->
 			<fieldset class="space-y-1">
-				<legend class="text-xs font-semibold text-zinc-400">Opacity</legend>
+				<legend class="text-xs font-semibold text-zinc-400">{t('Opacidade', 'Opacity')}</legend>
 				<input
 					type="number"
 					class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -230,7 +234,7 @@
 				class="w-full cursor-pointer rounded bg-red-900 px-3 py-1.5 text-sm font-medium text-red-200 transition-colors hover:bg-red-800"
 				onclick={handleDelete}
 			>
-				Delete Element
+				{t('Excluir elemento', 'Delete Element')}
 			</button>
 		</div>
 	</EditorPopover>

@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { appSettings } from '../../editor/state.svelte'
+
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	import ArrowRightIcon from 'phosphor-svelte/lib/ArrowRightIcon'
 	import ImageIcon from 'phosphor-svelte/lib/ImageIcon'
 	import MusicNotesIcon from 'phosphor-svelte/lib/MusicNotesIcon'
@@ -167,7 +171,7 @@
 			await goto(resolve('/editor'))
 		} catch (e) {
 			console.error('Failed to create project:', e)
-			toast.error('Failed to create project.')
+			toast.error(t('Falha ao criar o projeto.', 'Failed to create project.'))
 		} finally {
 			creating = false
 		}
@@ -175,20 +179,26 @@
 </script>
 
 <section class="mb-2 space-y-1 text-pretty">
-	<h1 class="text-3xl font-semibold text-zinc-50">add media</h1>
+	<h1 class="text-3xl font-semibold text-zinc-50">{t('adicionar mídia', 'add media')}</h1>
 
 	<p class="text-lg">
-		Upload at least one audio/video file to get started. You can add more later if you want.
+		{t(
+			'Envie pelo menos um arquivo de áudio/vídeo para começar. Você pode adicionar mais depois.',
+			'Upload at least one audio/video file to get started. You can add more later if you want.',
+		)}
 	</p>
 
 	{#if availableStorage == null}
-		<p>Checking available storage...</p>
+		<p>{t('Verificando armazenamento disponível...', 'Checking available storage...')}</p>
 	{:else}
-		<p>Estimated available storage: {formatBytes(availableStorage)}</p>
+		<p>
+			{t('Armazenamento disponível estimado:', 'Estimated available storage:')}
+			{formatBytes(availableStorage)}
+		</p>
 	{/if}
 
 	{#if copying}
-		<p>Copying files to storage...</p>
+		<p>{t('Copiando arquivos para o armazenamento...', 'Copying files to storage...')}</p>
 	{/if}
 </section>
 
@@ -236,7 +246,7 @@
 
 <Button onclick={() => fileInput?.click()} disabled={copying || creating} class="mt-8">
 	<PlusIcon class="size-5" weight="bold" />
-	Add
+	{t('Adicionar', 'Add')}
 </Button>
 
 <Button
@@ -245,6 +255,6 @@
 	disabled={Object.keys($tempOpfsFiles).length === 0 || copying || creating}
 	onclick={createNewProject}
 >
-	{creating ? 'Creating...' : 'Create'}
+	{creating ? t('Criando...', 'Creating...') : t('Criar', 'Create')}
 	<ArrowRightIcon class="size-5" weight="bold" />
 </Button>

@@ -14,6 +14,9 @@
 		timingClipboard,
 		pasteTimingClipboardAtTime,
 	} from './state.svelte'
+
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	import PlayIcon from 'phosphor-svelte/lib/PlayIcon'
 	import PauseIcon from 'phosphor-svelte/lib/PauseIcon'
 	import RewindIcon from 'phosphor-svelte/lib/RewindIcon'
@@ -385,7 +388,7 @@
 		<button
 			class="cursor-pointer rounded p-1 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-50"
 			onclick={() => skipBackward(5)}
-			title="Rewind 5s"
+			title={t('Voltar 5s', 'Rewind 5s')}
 		>
 			<RewindIcon class="size-5" weight="fill" />
 		</button>
@@ -406,7 +409,7 @@
 		<button
 			class="cursor-pointer rounded p-1 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-50"
 			onclick={() => skipForward(5)}
-			title="Forward 5s"
+			title={t('Avançar 5s', 'Forward 5s')}
 		>
 			<FastForwardIcon class="size-5" weight="fill" />
 		</button>
@@ -425,7 +428,7 @@
 						? 'bg-zinc-600 text-zinc-50'
 						: 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300'}"
 					onclick={() => setPlaybackRate(rate)}
-					title="{rate}x playback speed"
+					title={t(`${rate}x velocidade`, `${rate}x playback speed`)}
 				>
 					{rate}x
 				</button>
@@ -441,7 +444,7 @@
 					id: crypto.randomUUID(),
 					start: editorState.currentTime,
 				})}
-			title="Add text element"
+			title={t('Adicionar elemento de texto', 'Add text element')}
 		>
 			<TextTIcon class="size-5" />
 		</button>
@@ -450,7 +453,7 @@
 		<button
 			class="-ml-1 cursor-pointer rounded p-1 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-50"
 			onclick={createCountdownAtPlayhead}
-			title="Add countdown"
+			title={t('Adicionar contagem regressiva', 'Add countdown')}
 		>
 			<TimerIcon class="size-5" />
 		</button>
@@ -460,7 +463,7 @@
 			class="-ml-1 cursor-pointer rounded p-1 transition-colors hover:bg-zinc-800 hover:text-zinc-50
 				{editorState.project && editorState.project.tempo.bpm > 0 ? 'text-sky-400' : 'text-zinc-300'}"
 			onclick={openTempo}
-			title="Tempo / beat grid"
+			title={t('Tempo / grid de batidas', 'Tempo / beat grid')}
 		>
 			<MetronomeIcon class="size-5" style="transform: scaleX({metronomeBeat === 0 ? 1 : -1})" />
 		</button>
@@ -620,7 +623,7 @@
 						class="sticky left-0 z-100 flex h-full items-center border-r border-b border-zinc-700 bg-zinc-900/75 px-2 text-sm text-zinc-300 backdrop-blur-sm"
 					>
 						<div class="mr-2 h-2 w-2 shrink-0 rounded-full bg-violet-500"></div>
-						<span class="truncate">Text</span>
+						<span class="truncate">{t('Texto', 'Text')}</span>
 					</div>
 					<!-- Text track content -->
 					<TextElementTrack {pixelsPerSecond} {timelineWidth} />

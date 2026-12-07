@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { appSettings, saveAppSettings } from './state.svelte'
 
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	interface OffsetReading {
 		expected: number
 		actual: number
@@ -145,14 +147,17 @@
 	}}
 >
 	<div class="flex max-w-lg flex-col gap-4 p-6">
-		<h2 class="text-lg font-semibold text-zinc-50">Audio Offset Calibration</h2>
+		<h2 class="text-lg font-semibold text-zinc-50">
+			{t('Calibração de deslocamento de áudio', 'Audio Offset Calibration')}
+		</h2>
 
 		<p class="text-sm text-zinc-400">
-			Press <kbd class="rounded bg-zinc-700 px-1.5 py-0.5 font-mono text-xs text-zinc-200"
-				>Space</kbd
-			>
-			on every 4th beat (snare hit). The offset measures how far audio playback is ahead of or behind
-			the reported time.
+			{t('Pressione', 'Press')}
+			<kbd class="rounded bg-zinc-700 px-1.5 py-0.5 font-mono text-xs text-zinc-200">Space</kbd>
+			{t(
+				'a cada 4ª batida (caixa). O deslocamento mede o quanto o áudio está à frente ou atrás do tempo reportado.',
+				'on every 4th beat (snare hit). The offset measures how far audio playback is ahead of or behind the reported time.',
+			)}
 		</p>
 
 		<!-- Countdown / status -->
@@ -160,21 +165,21 @@
 			{#if running}
 				<div class="flex items-baseline gap-2">
 					<span class="text-3xl font-bold text-zinc-50 tabular-nums">{countdown}</span>
-					<span class="text-sm text-zinc-400">next beat</span>
+					<span class="text-sm text-zinc-400">{t('próxima batida', 'next beat')}</span>
 				</div>
 			{:else}
-				<span class="text-sm text-zinc-500">Not running</span>
+				<span class="text-sm text-zinc-500">{t('Parado', 'Not running')}</span>
 			{/if}
 		</div>
 
 		<!-- Readings summary -->
 		<div class="rounded bg-zinc-800 px-4 py-3 text-sm">
 			<div class="flex items-center justify-between">
-				<span class="text-zinc-400">Readings</span>
+				<span class="text-zinc-400">{t('Leituras', 'Readings')}</span>
 				<span class="text-zinc-200 tabular-nums">{readings.length}</span>
 			</div>
 			<div class="mt-1 flex items-center justify-between">
-				<span class="text-zinc-400">Measured offset</span>
+				<span class="text-zinc-400">{t('Deslocamento medido', 'Measured offset')}</span>
 				<span class="text-zinc-200 tabular-nums"
 					>{readings.length > 0 ? `${offsetMs} ms` : '—'}</span
 				>
@@ -183,7 +188,9 @@
 
 		<!-- Manual offset input -->
 		<label class="block">
-			<span class="text-xs text-zinc-400">Manual offset (ms)</span>
+			<span class="text-xs text-zinc-400"
+				>{t('Deslocamento manual (ms)', 'Manual offset (ms)')}</span
+			>
 			<input
 				type="number"
 				class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -200,34 +207,34 @@
 					class="cursor-pointer rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-blue-500"
 					onclick={start}
 				>
-					Start
+					{t('Iniciar', 'Start')}
 				</button>
 			{:else}
 				<button
 					class="cursor-pointer rounded bg-zinc-600 px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-zinc-500"
 					onclick={stop}
 				>
-					Stop
+					{t('Parar', 'Stop')}
 				</button>
 			{/if}
 			<button
 				class="cursor-pointer rounded bg-zinc-700 px-4 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-zinc-600"
 				onclick={reset}
 			>
-				Reset
+				{t('Zerar', 'Reset')}
 			</button>
 			<div class="flex-1"></div>
 			<button
 				class="cursor-pointer rounded px-4 py-1.5 text-sm font-medium text-zinc-400 transition-colors hover:text-zinc-200"
 				onclick={cancel}
 			>
-				Cancel
+				{t('Cancelar', 'Cancel')}
 			</button>
 			<button
 				class="cursor-pointer rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-blue-500"
 				onclick={save}
 			>
-				Save
+				{t('Salvar', 'Save')}
 			</button>
 		</div>
 	</div>

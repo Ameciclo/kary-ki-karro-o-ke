@@ -17,6 +17,8 @@
 		timingUi,
 	} from './state.svelte'
 
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	const parodyActive = $derived(
 		appSettings.parodyMode && editorState.project?.activeLyrics === 'parody',
 	)
@@ -1091,13 +1093,16 @@
 
 			{#if rows.length === 0}
 				<p class="px-2 py-4 text-center text-sm text-zinc-500">
-					No lyrics to time. Add lyrics in the Lyrics tab first.
+					{t(
+						'Sem letras para sincronizar. Adicione a letra na aba Letra primeiro.',
+						'No lyrics to time. Add lyrics in the Lyrics tab first.',
+					)}
 				</p>
 			{/if}
 		</div>
 	{:else}
 		<div class="p-4">
-			<p class="text-zinc-500">No project loaded.</p>
+			<p class="text-zinc-500">{t('Nenhum projeto carregado.', 'No project loaded.')}</p>
 		</div>
 	{/if}
 </div>

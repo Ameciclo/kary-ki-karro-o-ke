@@ -1,4 +1,6 @@
 <script lang="ts">
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	import EditorPopover from '$lib/components/EditorPopover.svelte'
 	import { fitCountdownGrid } from '$lib/kary/countdown'
 	import { primeMetronome } from '$lib/kary/metronome'
@@ -62,38 +64,42 @@
 		<div class="space-y-4">
 			<!-- Tap tempo -->
 			<fieldset class="space-y-1">
-				<legend class="text-xs font-semibold text-zinc-400">Tap tempo</legend>
+				<legend class="text-xs font-semibold text-zinc-400"
+					>{t('Marcar tempo (tap)', 'Tap tempo')}</legend
+				>
 				<p class="text-[11px] leading-snug text-zinc-500">
-					Play the audio and tap steadily on each beat, starting on the downbeat (the "1"). Taps set
-					the tempo and downbeat phase.
+					{t(
+						'Toque o áudio e bata em cada batida, começando no tempo forte (o "1"). Os toques definem o andamento e a fase.',
+						'Play the audio and tap steadily on each beat, starting on the downbeat (the "1"). Taps set the tempo and downbeat phase.',
+					)}
 				</p>
 				<div class="grid grid-cols-3 gap-2">
 					<button
 						class="cursor-pointer rounded bg-sky-700 px-2 py-1.5 text-sm font-medium text-sky-100 transition-colors hover:bg-sky-600"
 						onclick={tap}
 					>
-						Tap ({taps.length})
+						{t('Tocar', 'Tap')} ({taps.length})
 					</button>
 					<button
 						class="cursor-pointer rounded bg-zinc-700 px-2 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-zinc-600 disabled:cursor-default disabled:opacity-40"
 						disabled={taps.length < 2}
 						onclick={applyTaps}
 					>
-						Apply
+						{t('Aplicar', 'Apply')}
 					</button>
 					<button
 						class="cursor-pointer rounded bg-zinc-800 px-2 py-1.5 text-sm font-medium text-zinc-300 transition-colors hover:bg-zinc-700 disabled:cursor-default disabled:opacity-40"
 						disabled={taps.length === 0}
 						onclick={() => (taps = [])}
 					>
-						Reset
+						{t('Zerar', 'Reset')}
 					</button>
 				</div>
 			</fieldset>
 
 			<!-- Grid -->
 			<fieldset class="space-y-1">
-				<legend class="text-xs font-semibold text-zinc-400">Grid</legend>
+				<legend class="text-xs font-semibold text-zinc-400">{t('Grid', 'Grid')}</legend>
 				<div class="grid grid-cols-3 gap-2">
 					<label class="block">
 						<span class="text-xs text-zinc-400">BPM</span>
@@ -107,7 +113,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Beats/meas</span>
+						<span class="text-xs text-zinc-400">{t('Batidas/compasso', 'Beats/meas')}</span>
 						<input
 							type="number"
 							class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -118,7 +124,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Anchor (s)</span>
+						<span class="text-xs text-zinc-400">{t('Âncora (s)', 'Anchor (s)')}</span>
 						<input
 							type="number"
 							class="w-full rounded bg-zinc-800 px-2 py-1 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -154,7 +160,7 @@
 					Play metronome
 				</label>
 				<label class="flex items-center gap-2 text-xs text-zinc-400">
-					<span class="w-12 shrink-0">Volume</span>
+					<span class="w-12 shrink-0">{t('Volume', 'Volume')}</span>
 					<input
 						type="range"
 						class="flex-1 cursor-pointer accent-sky-600"

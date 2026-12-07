@@ -2,7 +2,10 @@
 	import { goto } from '$app/navigation'
 	import { getLastOpenedProject } from '$lib/kary/storage'
 	import { onMount } from 'svelte'
-	import { editorState, openProject } from './state.svelte'
+	import { appSettings, editorState, openProject } from './state.svelte'
+
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	import { resolve } from '$app/paths'
 
 	let { children } = $props()
@@ -32,6 +35,6 @@
 	</div>
 {:else}
 	<div class="flex h-screen items-center justify-center">
-		<p class="text-zinc-500">Loading project...</p>
+		<p class="text-zinc-500">{t('Carregando projeto...', 'Loading project...')}</p>
 	</div>
 {/if}

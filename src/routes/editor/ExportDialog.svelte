@@ -4,6 +4,7 @@
 	import WindowsLogoIcon from 'phosphor-svelte/lib/WindowsLogoIcon'
 	import FileRsIcon from 'phosphor-svelte/lib/FileRsIcon'
 	import {
+		appSettings,
 		exportState,
 		startExport,
 		startNativeExport,
@@ -13,6 +14,9 @@
 		downloadExportBundle,
 		editorState,
 	} from './state.svelte'
+
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	import {
 		detectNativeServer,
 		fetchNativeEncoders,
@@ -66,10 +70,10 @@
 	let etaText = $derived.by(() => {
 		if (!exportState.progress || exportState.progress.estimatedRemainingMs <= 0) return ''
 		const sec = Math.ceil(exportState.progress.estimatedRemainingMs / 1000)
-		if (sec < 60) return `~${sec}s remaining`
+		if (sec < 60) return t(`~${sec}s restantes`, `~${sec}s remaining`)
 		const min = Math.floor(sec / 60)
 		const s = sec % 60
-		return `~${min}m ${s}s remaining`
+		return t(`~${min}m ${s}s restantes`, `~${min}m ${s}s remaining`)
 	})
 
 	let elapsedText = $derived.by(() => {
@@ -84,21 +88,24 @@
 	let statusLabel = $derived.by(() => {
 		switch (exportState.status) {
 			case 'idle':
-				return 'Ready to export'
+				return t('Pronto para exportar', 'Ready to export')
 			case 'compiling':
-				return 'Compiling timeline...'
+				return t('Compilando linha do tempo...', 'Compiling timeline...')
 			case 'preparing':
-				return 'Preparing video...'
+				return t('Preparando vídeo...', 'Preparing video...')
 			case 'rendering':
-				return `Rendering frames... ${progressPercent}%`
+				return t(
+					`Renderizando quadros... ${progressPercent}%`,
+					`Rendering frames... ${progressPercent}%`,
+				)
 			case 'encoding':
-				return 'Encoding video...'
+				return t('Codificando vídeo...', 'Encoding video...')
 			case 'done':
-				return 'Export complete!'
+				return t('Exportação concluída!', 'Export complete!')
 			case 'error':
-				return 'Export failed'
+				return t('Falha na exportação', 'Export failed')
 			case 'cancelled':
-				return 'Export cancelled'
+				return t('Exportação cancelada', 'Export cancelled')
 			default:
 				return ''
 		}
@@ -244,13 +251,13 @@
 	closedby="none"
 >
 	<div class="flex flex-col gap-4 p-6">
-		<h2 class="text-xl font-semibold text-white">Export Video</h2>
+		<h2 class="text-xl font-semibold text-white">{t('Exportar vídeo', 'Export Video')}</h2>
 
 		{#if exportState.status === 'idle'}
 			<!-- Settings -->
 			<div class="flex flex-col gap-3">
 				<label class="flex items-center justify-between">
-					<span>Frame rate</span>
+					<span>{t('Taxa de quadros', 'Frame rate')}</span>
 					<select bind:value={fps} class="rounded bg-zinc-800 px-3 py-1.5 text-zinc-200">
 						<option value={24}>24 fps</option>
 						<option value={30}>30 fps</option>
@@ -259,8 +266,10 @@
 				</label>
 
 				<div class="text-sm text-zinc-500">
-					Duration: {editorState.duration > 0 ? `${Math.round(editorState.duration)}s` : 'unknown'}
-					&middot; Resolution: 1920×1080
+					{t('Duração', 'Duration')}: {editorState.duration > 0
+						? `${Math.round(editorState.duration)}s`
+						: t('desconhecida', 'unknown')}
+					&middot; {t('Resolução', 'Resolution')}: 1920×1080
 				</div>
 
 				{#if nativeServer}
@@ -270,17 +279,19 @@
 					>
 						<div class="flex items-center gap-2 text-sm text-emerald-300">
 							<DesktopTowerIcon size={16} class="shrink-0" />
-							<span class="font-medium">Local renderer connected</span>
+							<span class="font-medium"
+								>{t('Renderizador local conectado', 'Local renderer connected')}</span
+							>
 							<span class="text-emerald-500/80">v{nativeServer.version}</span>
 						</div>
 
 						<label class="flex items-center justify-between text-sm">
-							<span>Quality (CRF {crf})</span>
+							<span>{t(`Qualidade (CRF ${crf})`, `Quality (CRF ${crf})`)}</span>
 							<input type="range" min="0" max="51" bind:value={crf} class="w-40" />
 						</label>
 
 						<label class="flex items-center justify-between text-sm">
-							<span>Encoder</span>
+							<span>{t('Codificador', 'Encoder')}</span>
 							<select bind:value={encoder} class="rounded bg-zinc-800 px-3 py-1.5 text-zinc-200">
 								{#each availableEncoderOptions as opt (opt.value)}
 									<option value={opt.value}>{opt.label}</option>
@@ -289,7 +300,7 @@
 						</label>
 
 						<label class="flex items-center justify-between text-sm">
-							<span>Preset</span>
+							<span>{t('Preset', 'Preset')}</span>
 							<select bind:value={preset} class="rounded bg-zinc-800 px-3 py-1.5 text-zinc-200">
 								{#each presetOptions as p (p)}
 									<option value={p}>{p}</option>
@@ -298,7 +309,7 @@
 						</label>
 
 						<label class="flex items-center justify-between text-sm">
-							<span>Resolution scale</span>
+							<span>{t('Escala de resolução', 'Resolution scale')}</span>
 							<select bind:value={scale} class="rounded bg-zinc-800 px-3 py-1.5 text-zinc-200">
 								<option value={0.25}>0.25x (480×270)</option>
 								<option value={0.5}>0.5x (960×540)</option>
@@ -311,7 +322,7 @@
 
 						{#if nativeServer.headless}
 							<label class="flex items-center justify-between text-sm">
-								<span>File name</span>
+								<span>{t('Nome do arquivo', 'File name')}</span>
 								<input
 									type="text"
 									bind:value={filename}
@@ -320,14 +331,24 @@
 								/>
 							</label>
 							<p class="text-xs text-zinc-500">
-								Saved to the daemon's output directory as <code>{filename || 'export'}.mp4</code>.
+								{t(
+									'Salvo no diretório de saída do daemon como',
+									"Saved to the daemon's output directory as",
+								)} <code>{filename || 'export'}.mp4</code>.
 							</p>
 						{:else}
-							<p class="text-xs text-zinc-500">A save dialog will open on your machine.</p>
+							<p class="text-xs text-zinc-500">
+								{t(
+									'Um diálogo de salvamento abrirá na sua máquina.',
+									'A save dialog will open on your machine.',
+								)}
+							</p>
 						{/if}
 					</div>
 				{:else if detecting}
-					<div class="text-xs text-zinc-500">Looking for a local renderer…</div>
+					<div class="text-xs text-zinc-500">
+						{t('Procurando um renderizador local…', 'Looking for a local renderer…')}
+					</div>
 				{/if}
 			</div>
 
@@ -336,14 +357,14 @@
 				<summary
 					class="flex cursor-pointer items-center gap-2 px-3 py-2 text-zinc-300 select-none hover:text-zinc-100"
 				>
-					Download native renderer
+					{t('Baixar renderizador nativo', 'Download native renderer')}
 				</summary>
 				<div class="flex flex-col gap-2 px-3 pt-1 pb-3">
 					<p class="text-xs text-zinc-500">
-						For faster, hardware-accelerated export, download kary-render (uses system FFmpeg +
-						hardware encoders). Run <code>kary-render serve</code> to let this dialog drive it
-						directly — progress streams back here and the video is written straight to disk. Use
-						<code>--out-dir DIR</code> on a server with no desktop.
+						{t(
+							'Para exportação mais rápida com aceleração de hardware, baixe o kary-render (usa o FFmpeg do sistema + codificadores de hardware). Rode <code>kary-render serve</code> para deixar este diálogo guiá-lo — o progresso volta pra cá e o vídeo é gravado direto no disco. Use <code>--out-dir DIR</code> em um servidor sem desktop.',
+							'For faster, hardware-accelerated export, download kary-render (uses system FFmpeg + hardware encoders). Run <code>kary-render serve</code> to let this dialog drive it directly — progress streams back here and the video is written straight to disk. Use <code>--out-dir DIR</code> on a server with no desktop.',
+						)}
 					</p>
 					<div class="flex flex-col gap-0.5">
 						{#each nativeBinaries as bin (bin.id)}
@@ -360,7 +381,7 @@
 								<span class="font-medium">{bin.label}</span>
 								<span class="text-zinc-500">{bin.arch}</span>
 								{#if detectedPlatform === bin.id}
-									<span class="text-zinc-400">— recommended</span>
+									<span class="text-zinc-400">— {t('recomendado', 'recommended')}</span>
 								{/if}
 							</a>
 						{/each}
@@ -370,7 +391,7 @@
 							class="flex items-center gap-2 rounded px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
 						>
 							<FileRsIcon size={14} class="shrink-0 text-zinc-400" />
-							Build from source
+							{t('Compilar do código-fonte', 'Build from source')}
 							<span class="text-zinc-500">GitHub</span>
 						</a>
 					</div>
@@ -390,7 +411,7 @@
 					</div>
 					<div class="flex justify-between text-xs text-zinc-500">
 						<span>{etaText}</span>
-						<span>{elapsedText} elapsed</span>
+						<span>{elapsedText} {t('decorrido', 'elapsed')}</span>
 					</div>
 				{/if}
 
@@ -402,7 +423,7 @@
 
 				{#if exportState.status === 'done' && exportState.outputPath}
 					<div class="rounded bg-emerald-900/30 p-2 text-sm break-all text-emerald-300">
-						Saved to <code>{exportState.outputPath}</code>
+						{t('Salvo em', 'Saved to')} <code>{exportState.outputPath}</code>
 					</div>
 				{/if}
 			</div>
@@ -411,30 +432,33 @@
 		<!-- Actions -->
 		<div class="mt-2 flex justify-end gap-2">
 			{#if exportState.status === 'idle'}
-				<Button onclick={close}>Cancel</Button>
+				<Button onclick={close}>{t('Cancelar', 'Cancel')}</Button>
 				<Button onclick={handleBundleDownload} disabled={editorState.bundlingExport}>
-					{editorState.bundlingExport ? 'Bundling…' : 'Bundle'}
+					{editorState.bundlingExport
+						? t('Empacotando…', 'Bundling…')
+						: t('Pacote .kary', 'Bundle')}
 				</Button>
 				{#if nativeServer}
-					<Button onclick={handleExport}>Render (web)</Button>
-					<Button primary onclick={handleNativeExport}>Render</Button>
+					<Button onclick={handleExport}>{t('Renderizar (web)', 'Render (web)')}</Button>
+					<Button primary onclick={handleNativeExport}>{t('Renderizar', 'Render')}</Button>
 				{:else}
-					<Button primary onclick={handleExport}>Export</Button>
+					<Button primary onclick={handleExport}>{t('Exportar', 'Export')}</Button>
 				{/if}
 			{:else if isRunning}
-				<Button onclick={() => cancelExport()}>Cancel Export</Button>
+				<Button onclick={() => cancelExport()}>{t('Cancelar exportação', 'Cancel Export')}</Button>
 			{:else if exportState.status === 'done'}
 				{#if exportState.outputPath}
-					<Button onclick={close}>Close</Button>
-					<Button primary onclick={resetExportState}>Export Another</Button>
+					<Button onclick={close}>{t('Fechar', 'Close')}</Button>
+					<Button primary onclick={resetExportState}>{t('Exportar outro', 'Export Another')}</Button
+					>
 				{:else}
-					<Button onclick={close}>Close</Button>
-					<Button primary onclick={handleDownload}>Download MP4</Button>
+					<Button onclick={close}>{t('Fechar', 'Close')}</Button>
+					<Button primary onclick={handleDownload}>{t('Baixar MP4', 'Download MP4')}</Button>
 				{/if}
 			{:else}
 				<!-- error / cancelled -->
-				<Button onclick={close}>Close</Button>
-				<Button primary onclick={handleRetry}>Retry</Button>
+				<Button onclick={close}>{t('Fechar', 'Close')}</Button>
+				<Button primary onclick={handleRetry}>{t('Tentar de novo', 'Retry')}</Button>
 			{/if}
 		</div>
 	</div>

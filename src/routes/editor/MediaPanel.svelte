@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { appSettings } from './state.svelte'
+
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	import ArrowDownIcon from 'phosphor-svelte/lib/ArrowDownIcon'
 	import ArrowUpIcon from 'phosphor-svelte/lib/ArrowUpIcon'
 	import EyeIcon from 'phosphor-svelte/lib/EyeIcon'
@@ -106,7 +110,15 @@
 		uploading = false
 
 		if (skipped.length) {
-			toast.error(`Skipped unsupported files: ${skipped.join(', ')}`)
+			toast.error(
+				t(
+					`Arquivos não suportados ignorados: ${skipped.join(', ')}`,
+					t(
+						`Arquivos não suportados ignorados: ${skipped.join(', ')}`,
+						`Skipped unsupported files: ${skipped.join(', ')}`,
+					),
+				),
+			)
 		}
 	}
 
@@ -150,21 +162,21 @@
 	function layerLabel(layer: BackgroundLayer): string {
 		switch (layer.kind) {
 			case 'color':
-				return 'Color'
+				return t('Cor', 'Color')
 			case 'gradient':
-				return 'Gradient'
+				return t('Gradiente', 'Gradient')
 			case 'video':
-				return layer.name || 'Video'
+				return layer.name || t('Vídeo', 'Video')
 			case 'image':
-				return layer.name || 'Image'
+				return layer.name || t('Imagem', 'Image')
 			case 'animation':
-				return 'Animação'
+				return t('Animação', 'Animation')
 		}
 	}
 </script>
 
 <div class="p-4">
-	<h2 class="mb-3 text-lg font-semibold text-zinc-50">Media</h2>
+	<h2 class="mb-3 text-lg font-semibold text-zinc-50">{t('Mídia', 'Media')}</h2>
 
 	{#if editorState.project}
 		<div class="space-y-4">
@@ -172,8 +184,10 @@
 			<!-- Background Layers -->
 			<!-- ============================================================ -->
 			<fieldset class="space-y-2">
-				<legend class="text-sm font-medium text-zinc-300">Layers</legend>
-				<p class="text-xs text-zinc-500">Bottom-to-top compositing order</p>
+				<legend class="text-sm font-medium text-zinc-300">{t('Camadas', 'Layers')}</legend>
+				<p class="text-xs text-zinc-500">
+					{t('Composição de baixo para cima', 'Bottom-to-top compositing order')}
+				</p>
 
 				{#each editorState.project.layers as layer, i (i)}
 					{@const size = 'path' in layer && getFileSize(layer.path)}
@@ -215,7 +229,7 @@
 								{#if i > 0}
 									<button
 										class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
-										title="Move up"
+										title={t('Mover para cima', 'Move up')}
 										onclick={() => moveLayer(i, i - 1)}
 									>
 										<ArrowUpIcon class="size-4" weight="bold" />
@@ -225,7 +239,7 @@
 								{#if i < editorState.project!.layers.length - 1}
 									<button
 										class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
-										title="Move down"
+										title={t('Mover para baixo', 'Move down')}
 										onclick={() => moveLayer(i, i + 1)}
 									>
 										<ArrowDownIcon class="size-4" weight="bold" />
@@ -235,7 +249,7 @@
 								{#if 'enabled' in layer}
 									<button
 										class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
-										title={layer.enabled ? 'Disable' : 'Enable'}
+										title={layer.enabled ? t('Desativar', 'Disable') : t('Ativar', 'Enable')}
 										onclick={() => toggleLayerEnabled(i)}
 									>
 										{#if layer.enabled}
@@ -249,7 +263,9 @@
 								{#if layer.kind === 'video'}
 									<button
 										class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
-										title={previewKey === `layer-${i}` ? 'Stop preview' : 'Preview'}
+										title={previewKey === `layer-${i}`
+											? t('Parar prévia', 'Stop preview')
+											: t('Prévia', 'Preview')}
 										onclick={() => togglePreview(`layer-${i}`, layer.path, 'video')}
 									>
 										{#if previewKey === `layer-${i}`}
@@ -262,7 +278,7 @@
 								<!-- Remove -->
 								<button
 									class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-red-400"
-									title="Remove layer"
+									title={t('Remover camada', 'Remove layer')}
 									onclick={() => {
 										if (previewKey === `layer-${i}`) stopPreview()
 										removeLayer(i)
@@ -278,7 +294,7 @@
 							{#if layer.kind === 'color'}
 								<!-- Color picker -->
 								<label class="flex items-center gap-2">
-									<span class="w-16 text-xs text-zinc-400">Color</span>
+									<span class="w-16 text-xs text-zinc-400">{t('Cor', 'Color')}</span>
 									<input
 										type="color"
 										class="h-7 w-7 shrink-0 cursor-pointer rounded border border-zinc-600 bg-zinc-800"
@@ -300,7 +316,7 @@
 								</label>
 								<!-- Backdrop blur -->
 								<label class="flex items-center gap-2">
-									<span class="w-16 text-xs text-zinc-400">Blur</span>
+									<span class="w-16 text-xs text-zinc-400">{t('Blur', 'Blur')}</span>
 									<input
 										type="range"
 										min="0"
@@ -329,7 +345,7 @@
 								{#if layer.backdropBlur > 0}
 									<!-- Backdrop blur mask mode -->
 									<label class="flex items-center gap-2">
-										<span class="w-16 text-xs text-zinc-400">Blur area</span>
+										<span class="w-16 text-xs text-zinc-400">{t('Área do blur', 'Blur area')}</span>
 										<select
 											class="flex-1 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
 											value={layer.backdropBlurMode}
@@ -338,8 +354,8 @@
 												markDirty()
 											}}
 										>
-											<option value="alpha">Alpha mask</option>
-											<option value="screen">Entire screen</option>
+											<option value="alpha">{t('Máscara alfa', 'Alpha mask')}</option>
+											<option value="screen">{t('Tela inteira', 'Entire screen')}</option>
 										</select>
 									</label>
 								{/if}
@@ -473,7 +489,7 @@
 								</label>
 								<!-- Backdrop blur -->
 								<label class="flex items-center gap-2">
-									<span class="w-16 text-xs text-zinc-400">Blur</span>
+									<span class="w-16 text-xs text-zinc-400">{t('Blur', 'Blur')}</span>
 									<input
 										type="range"
 										min="0"
@@ -502,7 +518,7 @@
 								{#if layer.backdropBlur > 0}
 									<!-- Backdrop blur mask mode -->
 									<label class="flex items-center gap-2">
-										<span class="w-16 text-xs text-zinc-400">Blur area</span>
+										<span class="w-16 text-xs text-zinc-400">{t('Área do blur', 'Blur area')}</span>
 										<select
 											class="flex-1 rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
 											value={layer.backdropBlurMode}
@@ -511,8 +527,8 @@
 												markDirty()
 											}}
 										>
-											<option value="alpha">Alpha mask</option>
-											<option value="screen">Entire screen</option>
+											<option value="alpha">{t('Máscara alfa', 'Alpha mask')}</option>
+											<option value="screen">{t('Tela inteira', 'Entire screen')}</option>
 										</select>
 									</label>
 								{/if}
@@ -551,7 +567,7 @@
 								</label>
 								<!-- Start time -->
 								<label class="flex items-center gap-2">
-									<span class="w-16 text-xs text-zinc-400">Start time</span>
+									<span class="w-16 text-xs text-zinc-400">{t('Tempo inicial', 'Start time')}</span>
 									<input
 										type="number"
 										step="0.0001"
@@ -887,7 +903,7 @@
 
 							<!-- Opacity (all layers) -->
 							<label class="flex items-center gap-2">
-								<span class="w-16 text-xs text-zinc-400">Opacity</span>
+								<span class="w-16 text-xs text-zinc-400">{t('Opacidade', 'Opacity')}</span>
 								<input
 									type="range"
 									min="0"
@@ -918,7 +934,12 @@
 				{/each}
 
 				{#if editorState.project.layers.length === 0}
-					<p class="text-sm text-zinc-500">No layers. Add a background to get started.</p>
+					<p class="text-sm text-zinc-500">
+						{t(
+							'Nenhuma camada ainda. Adicione um fundo para começar.',
+							'No layers. Add a background to get started.',
+						)}
+					</p>
 				{/if}
 
 				<!-- Add layer buttons -->
@@ -952,7 +973,7 @@
 			<!-- Audio Tracks -->
 			<!-- ============================================================ -->
 			<fieldset class="space-y-2">
-				<legend class="text-sm font-medium text-zinc-300">Audio</legend>
+				<legend class="text-sm font-medium text-zinc-300">{t('Áudio', 'Audio')}</legend>
 
 				{#each editorState.project.audio as entry, i (i)}
 					{@const size = getFileSize(entry.path)}
@@ -981,7 +1002,9 @@
 								<!-- Preview -->
 								<button
 									class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
-									title={previewKey === `audio-${i}` ? 'Stop preview' : 'Preview'}
+									title={previewKey === `audio-${i}`
+										? t('Parar prévia', 'Stop preview')
+										: t('Prévia', 'Preview')}
 									onclick={() => togglePreview(`audio-${i}`, entry.path, 'audio')}
 								>
 									{#if previewKey === `audio-${i}`}
@@ -1007,7 +1030,7 @@
 								<!-- Remove -->
 								<button
 									class="cursor-pointer rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-red-400"
-									title="Remove"
+									title={t('Remover', 'Remove')}
 									onclick={() => {
 										if (previewKey === `audio-${i}`) stopPreview()
 										removeAudio(i)
@@ -1062,7 +1085,7 @@
 				{/each}
 
 				{#if editorState.project.audio.length === 0}
-					<p class="text-sm text-zinc-500">No audio tracks.</p>
+					<p class="text-sm text-zinc-500">{t('Nenhuma faixa de áudio.', 'No audio tracks.')}</p>
 				{/if}
 			</fieldset>
 
@@ -1099,6 +1122,6 @@
 			</button>
 		</div>
 	{:else}
-		<p class="text-zinc-500">No project loaded.</p>
+		<p class="text-zinc-500">{t('Nenhum projeto carregado.', 'No project loaded.')}</p>
 	{/if}
 </div>

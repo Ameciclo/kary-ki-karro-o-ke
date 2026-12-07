@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { appSettings, editorState, markDirty, saveAppSettings } from './state.svelte'
+
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	import OffsetCalibrationDialog from './OffsetCalibrationDialog.svelte'
 
 	let calibrationDialog = $state<ReturnType<typeof OffsetCalibrationDialog>>()
@@ -11,10 +14,12 @@
 		{@const overlay = editorState.project.overlay}
 		<div class="space-y-8">
 			<fieldset class="space-y-2">
-				<legend class="font-semibold text-zinc-300">Project</legend>
+				<legend class="font-semibold text-zinc-300">{t('Projeto', 'Project')}</legend>
 				<label class="block">
 					<span class="text-xs text-zinc-400"
-						>{appSettings.parodyMode ? 'Original title' : 'Title'}</span
+						>{appSettings.parodyMode
+							? t('Título original', 'Original title')
+							: t('Título', 'Title')}</span
 					>
 					<input
 						type="text"
@@ -25,7 +30,7 @@
 				</label>
 				{#if appSettings.parodyMode}
 					<label class="block">
-						<span class="text-xs text-pink-300">Parody title</span>
+						<span class="text-xs text-pink-300">{t('Nome da paródia', 'Parody title')}</span>
 						<input
 							type="text"
 							class="mt-1 block w-full rounded border border-pink-900/60 bg-zinc-800 px-3 py-1.5 text-sm text-pink-100 outline-none placeholder:text-zinc-600 focus:ring-1 focus:ring-pink-500"
@@ -36,7 +41,7 @@
 					</label>
 				{/if}
 				<label class="block">
-					<span class="text-xs text-zinc-400">Artist</span>
+					<span class="text-xs text-zinc-400">{t('Artista', 'Artist')}</span>
 					<input
 						type="text"
 						class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -45,7 +50,7 @@
 					/>
 				</label>
 				<label class="block">
-					<span class="text-xs text-zinc-400">Creator</span>
+					<span class="text-xs text-zinc-400">{t('Criador(a)', 'Creator')}</span>
 					<input
 						type="text"
 						class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -56,10 +61,10 @@
 			</fieldset>
 
 			<fieldset class="space-y-2">
-				<legend class="font-semibold text-zinc-300">Overlay</legend>
+				<legend class="font-semibold text-zinc-300">{t('Sobreposição', 'Overlay')}</legend>
 				<div class="grid grid-cols-2 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Max lines</span>
+						<span class="text-xs text-zinc-400">{t('Máx. de linhas', 'Max lines')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -70,7 +75,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Batch size</span>
+						<span class="text-xs text-zinc-400">{t('Tamanho do lote', 'Batch size')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -83,7 +88,7 @@
 				</div>
 				<div class="grid grid-cols-3 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Predraw (s)</span>
+						<span class="text-xs text-zinc-400">{t('Pré-desenho (s)', 'Predraw (s)')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -94,7 +99,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Postdraw (s)</span>
+						<span class="text-xs text-zinc-400">{t('Pós-desenho (s)', 'Postdraw (s)')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -105,7 +110,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Fade (s)</span>
+						<span class="text-xs text-zinc-400">{t('Fade (s)', 'Fade (s)')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -119,36 +124,38 @@
 			</fieldset>
 
 			<fieldset class="space-y-2">
-				<legend class="font-semibold text-zinc-300">Layout</legend>
+				<legend class="font-semibold text-zinc-300">{t('Layout', 'Layout')}</legend>
 				<div class="grid grid-cols-2 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Text alignment</span>
+						<span class="text-xs text-zinc-400">{t('Alinhamento do texto', 'Text alignment')}</span>
 						<select
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
 							bind:value={style.textAlign}
 							onchange={markDirty}
 						>
-							<option value="left">Left</option>
-							<option value="center">Center</option>
-							<option value="right">Right</option>
+							<option value="left">{t('Esquerda', 'Left')}</option>
+							<option value="center">{t('Centro', 'Center')}</option>
+							<option value="right">{t('Direita', 'Right')}</option>
 						</select>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Vertical position</span>
+						<span class="text-xs text-zinc-400">{t('Posição vertical', 'Vertical position')}</span>
 						<select
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
 							bind:value={style.verticalPosition}
 							onchange={markDirty}
 						>
-							<option value="top">Top</option>
-							<option value="middle">Middle</option>
-							<option value="bottom">Bottom</option>
+							<option value="top">{t('Topo', 'Top')}</option>
+							<option value="middle">{t('Meio', 'Middle')}</option>
+							<option value="bottom">{t('Base', 'Bottom')}</option>
 						</select>
 					</label>
 				</div>
 				<div class="grid grid-cols-2 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Line spacing (px)</span>
+						<span class="text-xs text-zinc-400"
+							>{t('Espaçamento de linhas (px)', 'Line spacing (px)')}</span
+						>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -159,7 +166,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Padding (px)</span>
+						<span class="text-xs text-zinc-400">{t('Margem interna (px)', 'Padding (px)')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -173,9 +180,9 @@
 			</fieldset>
 
 			<fieldset class="space-y-2">
-				<legend class="font-semibold text-zinc-300">Font</legend>
+				<legend class="font-semibold text-zinc-300">{t('Fonte', 'Font')}</legend>
 				<label class="block">
-					<span class="text-xs text-zinc-400">Family</span>
+					<span class="text-xs text-zinc-400">{t('Família', 'Family')}</span>
 					<input
 						type="text"
 						class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -185,19 +192,19 @@
 				</label>
 				<div class="grid grid-cols-4 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Style</span>
+						<span class="text-xs text-zinc-400">{t('Estilo', 'Style')}</span>
 						<select
 							class="mt-1 block w-full rounded bg-zinc-800 px-2 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
 							bind:value={style.fontStyle}
 							onchange={markDirty}
 						>
-							<option value="normal">Normal</option>
-							<option value="italic">Italic</option>
-							<option value="oblique">Oblique</option>
+							<option value="normal">{t('Normal', 'Normal')}</option>
+							<option value="italic">{t('Itálico', 'Italic')}</option>
+							<option value="oblique">{t('Oblíquo', 'Oblique')}</option>
 						</select>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Size (px)</span>
+						<span class="text-xs text-zinc-400">{t('Tamanho (px)', 'Size (px)')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -208,7 +215,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Weight</span>
+						<span class="text-xs text-zinc-400">{t('Peso', 'Weight')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -220,7 +227,9 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Letter spacing</span>
+						<span class="text-xs text-zinc-400"
+							>{t('Espaçamento entre letras', 'Letter spacing')}</span
+						>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -234,10 +243,11 @@
 			</fieldset>
 
 			<fieldset class="space-y-2">
-				<legend class="font-semibold text-zinc-300">Colors</legend>
+				<legend class="font-semibold text-zinc-300">{t('Cores', 'Colors')}</legend>
 				<div class="grid grid-cols-2 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Active text color</span>
+						<span class="text-xs text-zinc-400">{t('Cor do texto ativo', 'Active text color')}</span
+						>
 						<div class="mt-1 flex items-center gap-2">
 							<input
 								type="color"
@@ -254,7 +264,9 @@
 						</div>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Inactive text color</span>
+						<span class="text-xs text-zinc-400"
+							>{t('Cor do texto inativo', 'Inactive text color')}</span
+						>
 						<div class="mt-1 flex items-center gap-2">
 							<input
 								type="color"
@@ -273,7 +285,7 @@
 				</div>
 				<div class="grid grid-cols-[1fr_auto] gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Outline color</span>
+						<span class="text-xs text-zinc-400">{t('Cor do contorno', 'Outline color')}</span>
 						<div class="mt-1 flex items-center gap-2">
 							<input
 								type="color"
@@ -290,7 +302,7 @@
 						</div>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Outline width</span>
+						<span class="text-xs text-zinc-400">{t('Largura do contorno', 'Outline width')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -304,13 +316,17 @@
 			</fieldset>
 
 			<fieldset class="space-y-2">
-				<legend class="font-semibold text-zinc-300">Ruby subline</legend>
+				<legend class="font-semibold text-zinc-300">{t('Sublinha ruby', 'Ruby subline')}</legend>
 				<p class="text-xs text-zinc-500">
-					Word-aligned annotation drawn above primary lyrics (e.g. pinyin, furigana). Inherits
-					per-word karaoke wipe.
+					{t(
+						'Anotação alinhada por palavra desenhada acima da letra principal (ex.: pinyin, furigana). Herda o preenchimento por palavra.',
+						'Word-aligned annotation drawn above primary lyrics (e.g. pinyin, furigana). Inherits per-word karaoke wipe.',
+					)}
 				</p>
 				<label class="block">
-					<span class="text-xs text-zinc-400">Font family (blank = inherit)</span>
+					<span class="text-xs text-zinc-400"
+						>{t('Família da fonte (vazio = herdar)', 'Font family (blank = inherit)')}</span
+					>
 					<input
 						type="text"
 						class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -321,19 +337,21 @@
 				</label>
 				<div class="grid grid-cols-4 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Style</span>
+						<span class="text-xs text-zinc-400">{t('Estilo', 'Style')}</span>
 						<select
 							class="mt-1 block w-full rounded bg-zinc-800 px-2 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
 							bind:value={style.rubyFontStyle}
 							onchange={markDirty}
 						>
-							<option value="normal">Normal</option>
-							<option value="italic">Italic</option>
-							<option value="oblique">Oblique</option>
+							<option value="normal">{t('Normal', 'Normal')}</option>
+							<option value="italic">{t('Itálico', 'Italic')}</option>
+							<option value="oblique">{t('Oblíquo', 'Oblique')}</option>
 						</select>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Size (× text size)</span>
+						<span class="text-xs text-zinc-400"
+							>{t('Tamanho (× do texto)', 'Size (× text size)')}</span
+						>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -345,7 +363,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Weight</span>
+						<span class="text-xs text-zinc-400">{t('Peso', 'Weight')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -357,7 +375,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Gap above (px)</span>
+						<span class="text-xs text-zinc-400">{t('Espaço acima (px)', 'Gap above (px)')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -370,7 +388,7 @@
 				</div>
 				<div class="grid grid-cols-2 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Active color</span>
+						<span class="text-xs text-zinc-400">{t('Cor ativa', 'Active color')}</span>
 						<div class="mt-1 flex items-center gap-2">
 							<input
 								type="color"
@@ -387,7 +405,7 @@
 						</div>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Inactive color</span>
+						<span class="text-xs text-zinc-400">{t('Cor inativa', 'Inactive color')}</span>
 						<div class="mt-1 flex items-center gap-2">
 							<input
 								type="color"
@@ -406,7 +424,7 @@
 				</div>
 				<div class="grid grid-cols-[1fr_auto] gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Outline color</span>
+						<span class="text-xs text-zinc-400">{t('Cor do contorno', 'Outline color')}</span>
 						<div class="mt-1 flex items-center gap-2">
 							<input
 								type="color"
@@ -423,7 +441,7 @@
 						</div>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Outline width</span>
+						<span class="text-xs text-zinc-400">{t('Largura do contorno', 'Outline width')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -437,13 +455,19 @@
 			</fieldset>
 
 			<fieldset class="space-y-2">
-				<legend class="font-semibold text-zinc-300">Translation subline</legend>
+				<legend class="font-semibold text-zinc-300"
+					>{t('Sublinha de tradução', 'Translation subline')}</legend
+				>
 				<p class="text-xs text-zinc-500">
-					Untimed caption drawn below primary lyrics. Always fully visible while the primary line is
-					on screen; fades with line.
+					{t(
+						'Legenda sem tempo desenhada abaixo da letra principal. Sempre totalmente visível enquanto a linha está na tela; some junto com a linha.',
+						'Untimed caption drawn below primary lyrics. Always fully visible while the primary line is on screen; fades with line.',
+					)}
 				</p>
 				<label class="block">
-					<span class="text-xs text-zinc-400">Font family (blank = inherit)</span>
+					<span class="text-xs text-zinc-400"
+						>{t('Família da fonte (vazio = herdar)', 'Font family (blank = inherit)')}</span
+					>
 					<input
 						type="text"
 						class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -454,19 +478,21 @@
 				</label>
 				<div class="grid grid-cols-4 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Style</span>
+						<span class="text-xs text-zinc-400">{t('Estilo', 'Style')}</span>
 						<select
 							class="mt-1 block w-full rounded bg-zinc-800 px-2 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
 							bind:value={style.trFontStyle}
 							onchange={markDirty}
 						>
-							<option value="normal">Normal</option>
-							<option value="italic">Italic</option>
-							<option value="oblique">Oblique</option>
+							<option value="normal">{t('Normal', 'Normal')}</option>
+							<option value="italic">{t('Itálico', 'Italic')}</option>
+							<option value="oblique">{t('Oblíquo', 'Oblique')}</option>
 						</select>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Size (× text size)</span>
+						<span class="text-xs text-zinc-400"
+							>{t('Tamanho (× do texto)', 'Size (× text size)')}</span
+						>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -478,7 +504,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Weight</span>
+						<span class="text-xs text-zinc-400">{t('Peso', 'Weight')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -490,7 +516,7 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Gap below (px)</span>
+						<span class="text-xs text-zinc-400">{t('Espaço abaixo (px)', 'Gap below (px)')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -502,7 +528,7 @@
 					</label>
 				</div>
 				<label class="block">
-					<span class="text-xs text-zinc-400">Text color</span>
+					<span class="text-xs text-zinc-400">{t('Cor do texto', 'Text color')}</span>
 					<div class="mt-1 flex items-center gap-2">
 						<input
 							type="color"
@@ -520,7 +546,7 @@
 				</label>
 				<div class="grid grid-cols-[1fr_auto] gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Outline color</span>
+						<span class="text-xs text-zinc-400">{t('Cor do contorno', 'Outline color')}</span>
 						<div class="mt-1 flex items-center gap-2">
 							<input
 								type="color"
@@ -537,7 +563,7 @@
 						</div>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Outline width</span>
+						<span class="text-xs text-zinc-400">{t('Largura do contorno', 'Outline width')}</span>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -553,24 +579,28 @@
 			<hr class="mb-6 border-zinc-700" />
 
 			<fieldset class="space-y-2">
-				<legend class="font-semibold text-zinc-300">App Settings</legend>
+				<legend class="font-semibold text-zinc-300"
+					>{t('Configurações do app', 'App Settings')}</legend
+				>
 
 				<div class="flex items-center justify-between">
 					<div>
-						<span class="text-sm text-zinc-300">Audio offset</span>
+						<span class="text-sm text-zinc-300">{t('Deslocamento de áudio', 'Audio offset')}</span>
 						<p class="text-xs text-zinc-500">{appSettings.audioOffsetMs} ms</p>
 					</div>
 					<button
 						class="cursor-pointer rounded bg-zinc-700 px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-zinc-600"
 						onclick={() => calibrationDialog?.open()}
 					>
-						Calibrate…
+						{t('Calibrar…', 'Calibrate…')}
 					</button>
 				</div>
 
 				<div class="grid grid-cols-2 gap-2">
 					<label class="block">
-						<span class="text-xs text-zinc-400">Left panel width (px)</span>
+						<span class="text-xs text-zinc-400"
+							>{t('Largura do painel esquerdo (px)', 'Left panel width (px)')}</span
+						>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -580,7 +610,9 @@
 						/>
 					</label>
 					<label class="block">
-						<span class="text-xs text-zinc-400">Timeline height (px)</span>
+						<span class="text-xs text-zinc-400"
+							>{t('Altura da timeline (px)', 'Timeline height (px)')}</span
+						>
 						<input
 							type="number"
 							class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 tabular-nums outline-none focus:ring-1 focus:ring-zinc-500"
@@ -593,7 +625,7 @@
 			</fieldset>
 		</div>
 	{:else}
-		<p class="text-zinc-500">No project loaded.</p>
+		<p class="text-zinc-500">{t('Nenhum projeto carregado.', 'No project loaded.')}</p>
 	{/if}
 </div>
 

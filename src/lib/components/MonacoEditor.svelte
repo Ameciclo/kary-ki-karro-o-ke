@@ -107,7 +107,7 @@
 			fontFamily: "'CommitMono', 'Fira Code', monospace",
 			allowVariableFonts: true,
 			lineDecorationsWidth: 0,
-			placeholder: 'Enter your lyrics here...',
+			placeholder: 'Escreva ou cole a letra aqui...',
 			renderLineHighlight: 'all',
 			cursorSmoothCaretAnimation: 'on',
 			scrollBeyondLastLine: false,

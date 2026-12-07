@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { appSettings } from '../../editor/state.svelte'
+
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	import XIcon from 'phosphor-svelte/lib/XIcon'
 	import { tempOpfsFiles, type TempOpfsFile } from '../state.svelte'
 
@@ -40,7 +44,7 @@
 >
 	<div class="">
 		{#if !file}
-			<p>Loading...</p>
+			<p>{t('Carregando...', 'Loading...')}</p>
 		{:else}
 			<div class="mb-8 flex justify-between">
 				<h1 class="text-2xl font-semibold">{opfsFile!.name}</h1>
@@ -59,7 +63,7 @@
 			{:else if file?.type.startsWith('audio/')}
 				<audio controls src={URL.createObjectURL(file)} class="w-full"></audio>
 			{:else}
-				<p>Unsupported file type</p>
+				<p>{t('Tipo de arquivo não suportado', 'Unsupported file type')}</p>
 			{/if}
 
 			<div class="mt-4 flex items-center justify-end">
@@ -67,7 +71,7 @@
 					class="transition-filter cursor-pointer rounded bg-red-500/50 px-4 py-1.5 font-semibold text-red-50 duration-75 hover:brightness-85"
 					onclick={() => removeOpfsFile(opfsFile!.id)}
 				>
-					Delete
+					{t('Excluir', 'Delete')}
 				</button>
 			</div>
 		{/if}

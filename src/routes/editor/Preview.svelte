@@ -26,6 +26,9 @@
 		setPlaybackRate,
 		seekTo,
 	} from './state.svelte'
+
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	import CornersOutIcon from 'phosphor-svelte/lib/CornersOutIcon'
 	import CornersInIcon from 'phosphor-svelte/lib/CornersInIcon'
 	import PlayIcon from 'phosphor-svelte/lib/PlayIcon'
@@ -807,7 +810,7 @@
 			<button
 				class="cursor-pointer rounded bg-zinc-800 p-1 text-zinc-400 transition-colors hover:text-zinc-200"
 				onclick={toggleFullscreen}
-				title="Enter Fullscreen"
+				title={t('Entrar em tela cheia', 'Enter Fullscreen')}
 			>
 				<CornersOutIcon class="size-4" />
 			</button>
@@ -836,7 +839,7 @@
 					e.stopPropagation()
 					skipBackward(5)
 				}}
-				title="Rewind 5s"
+				title={t('Voltar 5s', 'Rewind 5s')}
 			>
 				<RewindIcon class="size-6" weight="fill" />
 			</button>
@@ -863,7 +866,7 @@
 					e.stopPropagation()
 					skipForward(5)
 				}}
-				title="Forward 5s"
+				title={t('Avançar 5s', 'Forward 5s')}
 			>
 				<FastForwardIcon class="size-6" weight="fill" />
 			</button>
@@ -907,7 +910,7 @@
 							e.stopPropagation()
 							setPlaybackRate(rate)
 						}}
-						title="{rate}x playback speed"
+						title={t(`${rate}x velocidade`, `${rate}x playback speed`)}
 					>
 						{rate}x
 					</button>
@@ -926,7 +929,7 @@
 					appSettings.debugView = !appSettings.debugView
 					saveAppSettings()
 				}}
-				title="Toggle Debug Overlay"
+				title={t('Ativar/desativar sobreposição de depuração', 'Toggle Debug Overlay')}
 			>
 				<span class="font-mono text-xs font-bold">DBG</span>
 			</button>
@@ -938,7 +941,7 @@
 					e.stopPropagation()
 					toggleFullscreen()
 				}}
-				title="Exit Fullscreen"
+				title={t('Sair da tela cheia', 'Exit Fullscreen')}
 			>
 				<CornersInIcon class="size-6" />
 			</button>

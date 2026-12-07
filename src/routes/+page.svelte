@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { appSettings } from './editor/state.svelte'
+
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	import { goto } from '$app/navigation'
 	import { resolve } from '$app/paths'
 	import Button from '$lib/components/Button.svelte'
@@ -83,9 +87,12 @@
 
 		try {
 			const importedProjectId = await toast.promise(importKaryFile(file), {
-				loading: `Importing ${file.name}...`,
-				success: 'Project imported.',
-				error: (err) => (err instanceof Error ? err.message : 'Failed to import .kary file.'),
+				loading: t(`Importando ${file.name}...`, `Importing ${file.name}...`),
+				success: t('Projeto importado.', 'Project imported.'),
+				error: (err) =>
+					err instanceof Error
+						? err.message
+						: t('Falha ao importar o arquivo .kary.', 'Failed to import .kary file.'),
 			})
 
 			await loadProjects()
@@ -98,7 +105,7 @@
 	}
 
 	async function handleExport(id: string, title: string) {
-		const toastId = toast.loading('Saving project archive…')
+		const toastId = toast.loading(t('Salvando arquivo do projeto…', 'Saving project archive…'))
 		try {
 			const blob = await exportProjectAsKary(id)
 			const url = URL.createObjectURL(blob)
@@ -107,40 +114,45 @@
 			a.download = `${title || 'project'}.kary`
 			a.click()
 			URL.revokeObjectURL(url)
-			toast.success('Archive saved.', { id: toastId })
+			toast.success(t('Arquivo salvo.', 'Archive saved.'), { id: toastId })
 		} catch (e) {
-			toast.error('Failed to save archive.', { id: toastId })
+			toast.error(t('Falha ao salvar o arquivo.', 'Failed to save archive.'), { id: toastId })
 			console.error(e)
 		}
 	}
 
 	async function handleDelete(id: string, title: string) {
-		if (!confirm(`Delete "${title}"? This cannot be undone.`)) return
+		if (
+			!confirm(
+				t(`Excluir "${title}"? Não dá para desfazer.`, `Delete "${title}"? This cannot be undone.`),
+			)
+		)
+			return
 		await deleteProject(id)
 		await loadProjects()
-		toast.success(`Deleted "${title}".`)
+		toast.success(t(`Excluído "${title}".`, `Deleted "${title}".`))
 	}
 </script>
 
 <svelte:head>
-	<title>{import.meta.env.DEV && '[dev] '}Home - kary</title>
+	<title>{import.meta.env.DEV && '[dev] '}{t('Início', 'Home')} - kary</title>
 </svelte:head>
 
 <div class="flex h-screen">
 	<aside class="flex w-64 shrink-0 flex-col gap-6 border-r border-zinc-700 p-6">
 		<div>
 			<h1 class="text-3xl font-bold text-zinc-50">kary</h1>
-			<h2 class="text-sm text-zinc-400">a karaoke song editor</h2>
+			<h2 class="text-sm text-zinc-400">{t('editor de karaokês', 'a karaoke song editor')}</h2>
 		</div>
 
 		<div class="flex flex-col gap-3">
 			<Button type="anchor" primary href="/new/metadata">
 				<PlusIcon class="size-5" weight="bold" />
-				New
+				{t('Novo', 'New')}
 			</Button>
 			<Button onclick={handleImport}>
 				<UploadIcon class="size-5" weight="bold" />
-				Import .kary
+				{t('Importar .kary', 'Import .kary')}
 			</Button>
 		</div>
 
@@ -151,17 +163,22 @@
 
 	<main class="flex min-w-0 flex-1 flex-col">
 		{#if loading}
-			<p class="m-6 text-zinc-500">Loading projects...</p>
+			<p class="m-6 text-zinc-500">{t('Carregando projetos...', 'Loading projects...')}</p>
 		{:else if projects.length === 0}
 			<div class="flex flex-1 flex-col items-center justify-center gap-3 text-center">
 				<MusicNotesIcon class="size-12 text-zinc-600" weight="duotone" />
-				<p class="text-zinc-400">No projects yet</p>
-				<p class="text-sm text-zinc-600">Create one with the New button to get started.</p>
+				<p class="text-zinc-400">{t('Nenhum projeto ainda', 'No projects yet')}</p>
+				<p class="text-sm text-zinc-600">
+					{t(
+						'Crie um com o botão “Novo” para começar.',
+						'Create one with the New button to get started.',
+					)}
+				</p>
 			</div>
 		{:else}
 			<input
 				type="text"
-				placeholder="Search projects..."
+				placeholder={t('Buscar projetos...', 'Search projects...')}
 				bind:value={query}
 				class="m-6 mb-4 block w-full max-w-sm rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
 			/>
@@ -187,9 +204,9 @@
 									</button>
 								</th>
 							{/snippet}
-							{@render header('title', 'Title', 'pl-6')}
-							{@render header('artist', 'Artist')}
-							{@render header('modifiedAt', 'Last edited', 'pr-6')}
+							{@render header('title', t('Título', 'Title'), 'pl-6')}
+							{@render header('artist', t('Artista', 'Artist'))}
+							{@render header('modifiedAt', t('Última edição', 'Last edited'), 'pr-6')}
 							<th class="w-20"></th>
 						</tr>
 					</thead>
@@ -197,7 +214,10 @@
 						{#if visibleProjects.length === 0}
 							<tr class="px-6">
 								<td colspan="4" class="py-8 text-center text-zinc-500"
-									>No projects match "{query}".</td
+									>{t(
+										`Nenhum projeto corresponde a "{query}".`,
+										`No projects match "{query}".`,
+									)}.</td
 								>
 							</tr>
 						{:else}
@@ -207,7 +227,7 @@
 									onclick={() => openProjectById(project.id)}
 								>
 									<td class="truncate py-3 pr-4 pl-6 font-medium text-zinc-200">
-										{project.title || '(untitled)'}
+										{project.title || t('(sem título)', '(untitled)')}
 									</td>
 									<td class="truncate py-3 pr-4 text-zinc-400">{project.artist}</td>
 									<td
@@ -226,7 +246,7 @@
 													e.stopPropagation()
 													handleExport(project.id, project.title)
 												}}
-												title="Save .kary"
+												title={t('Salvar .kary', 'Save .kary')}
 											>
 												<DownloadSimpleIcon class="size-4" />
 											</button>
@@ -236,7 +256,7 @@
 													e.stopPropagation()
 													handleDelete(project.id, project.title)
 												}}
-												title="Delete project"
+												title={t('Excluir projeto', 'Delete project')}
 											>
 												<TrashIcon class="size-4" />
 											</button>
