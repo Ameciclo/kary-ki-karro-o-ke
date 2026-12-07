@@ -29,6 +29,14 @@ import { fillMissingLineEnds } from '$lib/kary/lyrics/line-ends'
 import { shiftProjectAfter } from '$lib/kary/lyrics/gap'
 import { computeAudioFeatures } from '$lib/kary/render/backgrounds/audio-features'
 import type { AudioFeaturesData, Program } from '$lib/kary/export/isa'
+import {
+	createJob,
+	fetchCapabilities,
+	fetchJobFile,
+	hashFile,
+	pollJob,
+} from '$lib/kary/services/client'
+import { loadServiceRegistry } from '$lib/kary/services/storage'
 import { SvelteMap } from 'svelte/reactivity'
 import { decodeMonoAudio, extractWaveform, type WaveformData } from './timeline/waveform'
 import toast from 'svelte-french-toast'
@@ -38,7 +46,7 @@ import toast from 'svelte-french-toast'
 export const editorState = $state<{
 	projectId: string | null
 	project: Project | null
-	activeTab: 'lyrics' | 'media' | 'timing' | 'plugins' | 'services' | 'settings'
+	activeTab: 'lyrics' | 'media' | 'timing' | 'plugins' | 'settings'
 	playing: boolean
 	playbackRate: number
 	currentTime: number
@@ -360,6 +368,78 @@ export function createPluginContext(): PluginContext | null {
 			if (replace && index >= 0) target.layers[index] = layer
 			else target.layers.push(layer)
 			markDirty()
+		},
+		serviceServer(service) {
+			const registry = loadServiceRegistry()
+			return (
+				registry.servers.find((s) => s.id === registry.serviceDefaults[service]) ??
+				registry.servers.find((s) => s.id === registry.defaultServerId) ??
+				registry.servers[0] ??
+				null
+			)
+		},
+		async serviceCapabilities(service) {
+			const server = this.serviceServer(service)
+			if (!server) return null
+			try {
+				return await fetchCapabilities(server, { timeoutMs: 4000 })
+			} catch {
+				return null
+			}
+		},
+		async runService(service, options = {}) {
+			const server = this.serviceServer(service)
+			if (!server) {
+				throw new Error(
+					'Nenhum servidor cadastrado. Abra "Gerenciar servidores" na aba Plugins e adicione um.',
+				)
+			}
+			const entry =
+				editorState.project?.audio.find((a) => a.enabled) ?? editorState.project?.audio[0]
+			const file = entry ? editorState.mediaFiles.get(entry.path) : null
+			if (!entry || !file) throw new Error('Nenhuma faixa de áudio carregada no projeto.')
+
+			const fileHash = await hashFile(file)
+			const { jobId } = await createJob(server, {
+				service,
+				model: options.model,
+				params: options.params,
+				file,
+				fileHash,
+			})
+
+			const toastId = toast.loading(`Enviando para ${server.name} — tarefa ${jobId.slice(0, 8)}…`)
+			let lastPercent = -1
+			try {
+				return await pollJob(server, jobId, {
+					intervalMs: 1500,
+					onUpdate: (job) => {
+						const percent = job.progress != null ? Math.round(job.progress * 100) : null
+						if (percent != null && percent !== lastPercent) {
+							lastPercent = percent
+							toast.loading(`Processando em ${server.name} — ${percent}%`, { id: toastId })
+						} else if (job.state === 'queued' && job.queuedAhead != null) {
+							toast.loading(`Na fila de ${server.name} (${job.queuedAhead} à frente)`, {
+								id: toastId,
+							})
+						}
+					},
+				})
+			} catch (error) {
+				toast.error(
+					error instanceof Error ? error.message : 'Falha na comunicação com o servidor.',
+					{ id: toastId },
+				)
+				throw error
+			}
+		},
+		async importJobAudio(service, jobId, fileName, trackName) {
+			const server = this.serviceServer(service)
+			if (!server) throw new Error('Nenhum servidor cadastrado.')
+			const blob = await fetchJobFile(server, jobId, fileName)
+			const file = new File([blob], trackName || fileName, { type: 'audio/wav' })
+			await addMediaFile(file)
+			return true
 		},
 		async readMonoAudio() {
 			const project = editorState.project

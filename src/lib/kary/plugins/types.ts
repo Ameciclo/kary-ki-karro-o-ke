@@ -7,6 +7,7 @@
  */
 
 import type { ActiveLyrics, AnimationLayer, LineTiming, Project } from '$lib/kary/kary'
+import type { JobInfo, ServerCapabilities, ServiceServer } from '$lib/kary/services/types'
 
 export type PluginCategory = 'lyrics' | 'audio' | 'processing' | 'visual'
 
@@ -60,6 +61,22 @@ export interface PluginContext {
 	applyAnimationLayer(layer: AnimationLayer, replace: boolean): void
 	/** Decoded mono mix of the first enabled audio track, for local analysis. */
 	readMonoAudio(): Promise<MonoAudioData | null>
+	/** Server currently chosen for a service, or null when none is registered. */
+	serviceServer(service: string): ServiceServer | null
+	/** Capabilities of the server chosen for a service (null when unavailable). */
+	serviceCapabilities(service: string): Promise<ServerCapabilities | null>
+	/** Run a service job to completion on the project's active audio. */
+	runService(
+		service: string,
+		options?: { model?: string; params?: Record<string, string | number | boolean> },
+	): Promise<JobInfo>
+	/** Download a job result file and import it as a new audio track. */
+	importJobAudio(
+		service: string,
+		jobId: string,
+		fileName: string,
+		trackName?: string,
+	): Promise<boolean>
 	/** Offer a text file to the browser as a download (export plugins). */
 	downloadText(filename: string, content: string, mime?: string): void
 	notify(message: string, tone?: PluginTone): void
@@ -71,6 +88,9 @@ export interface KaryPlugin {
 	description: string
 	category: PluginCategory
 	version: string
+	/** Server service this plugin needs ('separate', 'align', 'transcribe'...).
+	 * Local-only plugins leave it unset and never see the connection block. */
+	service?: string
 	/** Fields rendered by the generic plugin panel. Dynamic so defaults can use the project. */
 	fields?: (ctx: PluginContext) => PluginField[]
 	/** File-based plugins get a file input instead of fields. */

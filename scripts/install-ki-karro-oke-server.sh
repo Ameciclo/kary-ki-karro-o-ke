@@ -1,0 +1,634 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# ki-karro-oke — instalador local do servidor de processamento
+#
+# Gera, na pasta ./ki-karro-oke-server (fora do git), um servidor FastAPI com:
+#   • Separação vocal (python-audio-separator / UVR)
+#   • Alinhamento forçado (stable-ts)      • Transcrição (faster-whisper)
+# Fila sequencial, cache por hash (não reprocessa o mesmo áudio), token de
+# autenticação e OpenAPI em http://localhost:8000/docs.
+#
+# Uso:
+#   bash scripts/install-ki-karro-oke-server.sh          # gera + builda + sobe
+#   bash scripts/install-ki-karro-oke-server.sh --no-build  # só gera os arquivos
+#   bash scripts/install-ki-karro-oke-server.sh --token MEUTOKEN
+#
+# Os programas são elementos existentes (baixados pelo pip dentro do Docker) —
+# por isso a pasta gerada fica fora do repositório.
+# ---------------------------------------------------------------------------
+set -euo pipefail
+
+DEST="ki-karro-oke-server"
+BUILD=1
+TOKEN=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --no-build) BUILD=0 ;;
+    --token) TOKEN="${2:?--token precisa de um valor}"; shift ;;
+    *) DEST="$1" ;;
+  esac
+  shift
+done
+
+command -v docker >/dev/null || { echo "✗ Docker não encontrado. Instale em https://docs.docker.com/get-docker/ e rode de novo."; exit 1; }
+docker compose version >/dev/null 2>&1 || { echo "✗ docker compose não disponível (Docker recente tem junto)."; exit 1; }
+
+[[ -n "$TOKEN" ]] || TOKEN="$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+
+mkdir -p "$DEST/app"
+echo "→ gerando $DEST/ ..."
+
+# ---------------------------------------------------------------------------
+cat > "$DEST/app/main.py" <<'PYEOF'
+"""ki-karro-oke-server — processamento musical opcional para o Ki-Karro-Okê.
+
+Contrato (o editor já fala isso):
+  GET    /capabilities            serviços + modelos + tamanho/RAM estimados
+  POST   /jobs                    (multipart: service, model?, params, hash?, file)
+  GET    /jobs                    histórico
+  GET    /jobs/{id}               estado/progresso
+  DELETE /jobs/{id}               cancelar
+  GET    /jobs/{id}/files/{name}  resultado
+
+Fila sequencial (1 trabalho por vez) para não sobrecarregar a máquina;
+resultados reaproveitados por hash; uploads removidos após o processamento.
+Serviços pesados são importados com preguiça: o que não está instalado
+aparece como indisponível em /capabilities.
+"""
+import importlib.util
+import json
+import os
+import queue
+import shutil
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+
+TOKEN = os.environ.get("KIKARRO_TOKEN", "")
+DATA = Path(os.environ.get("KIKARRO_DATA_DIR", "/data"))
+MODELS = Path(os.environ.get("KIKARRO_MODELS_DIR", "/models"))
+UPLOAD, RESULTS = DATA / "uploads", DATA / "results"
+for d in (UPLOAD, RESULTS, MODELS):
+    d.mkdir(parents=True, exist_ok=True)
+
+app = FastAPI(
+    title="ki-karro-oke-server",
+    description="Serviços de processamento musical e IA para o Ki-Karro-Okê. Opcional: o editor funciona sem este servidor.",
+    version="0.1.0",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=os.environ.get(
+        "KIKARRO_CORS", r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+    ),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def require_token(authorization: str = Header(default="")) -> None:
+    if TOKEN and authorization != f"Bearer {TOKEN}":
+        raise HTTPException(status_code=401, detail="Token inválido")
+
+
+def module_available(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Serviços: cada função roda dentro do worker e devolve a lista de arquivos.
+# ---------------------------------------------------------------------------
+
+class JobCancelled(Exception):
+    pass
+
+
+ProgressFn = Callable[[float, str], None]
+ServiceFn = Callable[[Path, str, dict, Path, ProgressFn], list]
+
+SERVICES: dict[str, dict[str, Any]] = {}
+
+
+def register_service(service_id: str, label: str, models: list[dict], fn: ServiceFn) -> None:
+    SERVICES[service_id] = {"id": service_id, "label": label, "models": models, "run": fn}
+
+
+# --- Separação vocal (UVR via python-audio-separator) ----------------------
+
+def run_separate(input_path: Path, model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+    from audio_separator import Separator
+
+    progress(0.08, "carregando modelo (1ª vez baixa)")
+    sep = Separator(
+        model_filename=model,
+        model_file_dir=str(MODELS / "uvr"),
+        output_dir=str(out),
+    )
+    sep.load_model()
+    progress(0.35, "separando")
+    produced = sep.separate(str(input_path))
+    if not produced:
+        raise RuntimeError("o separador não gerou arquivos")
+
+    vocals = next((f for f in produced if "Vocals" in f), produced[0])
+    instrumental = next((f for f in produced if "Instrumental" in f), None)
+    shutil.move(out / vocals, out / "vocals.wav")
+    files = ["vocals.wav"]
+    if instrumental and instrumental != vocals:
+        shutil.move(out / instrumental, out / "instrumental.wav")
+        files.append("instrumental.wav")
+    progress(0.95, "finalizando")
+    return files
+
+
+register_service(
+    "separate",
+    "Separação vocal (voz / instrumental)",
+    [
+        {
+            "id": "UVR-MDX-NET-Inst_HQ_5.onnx",
+            "label": "MDX-Net Inst HQ 5 — rápido e leve",
+            "downloadBytes": 66_000_000,
+            "estimatedRamGb": 1.5,
+            "installed": module_available("audio_separator"),
+        },
+        {
+            "id": "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt",
+            "label": "MelBand RoFormer Karaoke — melhor qualidade (pesado)",
+            "downloadBytes": 320_000_000,
+            "estimatedRamGb": 4.0,
+            "installed": module_available("audio_separator"),
+        },
+    ],
+    run_separate,
+)
+
+
+# --- Alinhamento forçado (stable-ts) ---------------------------------------
+
+_align_model_cache: dict[str, Any] = {}
+
+
+def run_align(input_path: Path, model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+    import stable_whisper
+
+    text = str(params.get("text", "")).strip()
+    if not text:
+        raise RuntimeError("alinhamento precisa da letra em params.text")
+    language = str(params.get("language") or "pt")
+
+    progress(0.10, "carregando modelo whisper (1ª vez baixa)")
+    if model not in _align_model_cache:
+        _align_model_cache[model] = stable_whisper.load_model(model)
+    st_model = _align_model_cache[model]
+
+    progress(0.4, "alinhando letra ao áudio")
+    result = st_model.align(str(input_path), text, language=language)
+    if result is None:
+        raise RuntimeError("alinhamento falhou — verifique se a letra corresponde ao áudio")
+
+    progress(0.9, "salvando")
+    (out / "align.json").write_text(
+        json.dumps(result.to_dict(), ensure_ascii=False), encoding="utf-8"
+    )
+    return ["align.json"]
+
+
+register_service(
+    "align",
+    "Alinhamento forçado (letra conhecida → tempos por linha/palavra)",
+    [
+        {
+            "id": "base",
+            "label": "Whisper base — rápido",
+            "downloadBytes": 140_000_000,
+            "estimatedRamGb": 1.5,
+            "installed": module_available("stable_whisper"),
+        },
+        {
+            "id": "small",
+            "label": "Whisper small — melhor precisão",
+            "downloadBytes": 466_000_000,
+            "estimatedRamGb": 2.2,
+            "installed": module_available("stable_whisper"),
+        },
+    ],
+    run_align,
+)
+
+
+# --- Transcrição (faster-whisper) --------------------------------------------
+
+_transcribe_model_cache: dict[str, Any] = {}
+
+
+def run_transcribe(input_path: Path, model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+    from faster_whisper import WhisperModel
+
+    progress(0.1, "carregando modelo (1ª vez baixa)")
+    if model not in _transcribe_model_cache:
+        _transcribe_model_cache[model] = WhisperModel(
+            model, device="auto", compute_type="int8", download_root=str(MODELS / "hf")
+        )
+    wm = _transcribe_model_cache[model]
+
+    progress(0.4, "transcrevendo")
+    language = params.get("language") or None
+    segments, info = wm.transcribe(str(input_path), language=language, word_timestamps=True)
+    rows = []
+    for seg in segments:
+        rows.append(
+            {
+                "text": (seg.text or "").strip(),
+                "start": round(seg.start or 0.0, 3),
+                "end": round(seg.end or 0.0, 3),
+                "words": [
+                    {"word": w.word.strip(), "start": round(w.start or 0.0, 3), "end": round(w.end or 0.0, 3)}
+                    for w in (seg.words or [])
+                ],
+            }
+        )
+
+    progress(0.9, "salvando")
+    (out / "transcribe.json").write_text(
+        json.dumps({"language": info.language, "segments": rows}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return ["transcribe.json"]
+
+
+register_service(
+    "transcribe",
+    "Transcrição (faster-whisper, PT-BR prioritizado)",
+    [
+        {
+            "id": "small",
+            "label": "Whisper small — CPU ok",
+            "downloadBytes": 466_000_000,
+            "estimatedRamGb": 1.5,
+            "installed": module_available("faster_whisper"),
+        },
+        {
+            "id": "medium",
+            "label": "Whisper medium — melhor qualidade",
+            "downloadBytes": 1_500_000_000,
+            "estimatedRamGb": 3.0,
+            "installed": module_available("faster_whisper"),
+        },
+    ],
+    run_transcribe,
+)
+
+
+# ---------------------------------------------------------------------------
+# Fila de trabalhos
+# ---------------------------------------------------------------------------
+
+_jobs: dict[str, dict] = {}
+_jobs_lock = threading.Lock()
+_queue: "queue.Queue[str]" = queue.Queue()
+
+
+def public_job(job: dict) -> dict:
+    return {
+        "id": job["id"],
+        "service": job["service"],
+        "model": job.get("model"),
+        "state": job["state"],
+        "progress": round(job["progress"], 3) if job["progress"] is not None else None,
+        "etaSeconds": None,
+        "queuedAhead": None,
+        "inputHash": job.get("inputHash"),
+        "files": job.get("files"),
+        "error": job.get("error"),
+        "createdAt": job.get("createdAt"),
+    }
+
+
+def result_dir(key: str) -> Path:
+    return RESULTS / key
+
+
+def result_key(file_hash: str, service: str, model: Optional[str], params: dict) -> str:
+    canonical = json.dumps({k: params[k] for k in sorted(params)}, ensure_ascii=False)
+    raw = f"{file_hash}|{service}|{model or ''}|{canonical}"
+    import hashlib
+
+    return hashlib.sha256(raw.encode()).hexdigest()[:24]
+
+
+def worker() -> None:
+    while True:
+        job_id = _queue.get()
+        with _jobs_lock:
+            job = _jobs.get(job_id)
+            if job is None or job["state"] == "cancelled":
+                continue
+            job["state"] = "running"
+            job["progress"] = 0.0
+        started = time.time()
+        try:
+            service = SERVICES[job["service"]]
+            out = result_dir(job["resultKey"])
+            if out.exists():
+                shutil.rmtree(out)
+            out.mkdir(parents=True)
+
+            def progress(fraction: float, note: str) -> None:
+                with _jobs_lock:
+                    job["progress"] = max(0.0, min(1.0, fraction))
+                    job["note"] = note
+
+            files = service["run"](job["inputPath"], job["model"], job["params"], out, progress)
+            with _jobs_lock:
+                job["state"] = "done"
+                job["progress"] = 1.0
+                job["files"] = [
+                    {"name": f, "sizeBytes": (out / f).stat().st_size} for f in files
+                ]
+                (out / "_meta.json").write_text(
+                    json.dumps({"files": files, "seconds": round(time.time() - started, 2)}),
+                    encoding="utf-8",
+                )
+        except JobCancelled:
+            with _jobs_lock:
+                job["state"] = "cancelled"
+        except Exception as exc:  # noqa: BLE001 — surfaced to the editor
+            with _jobs_lock:
+                job["state"] = "error"
+                job["error"] = str(exc)[:500]
+        finally:
+            try:
+                if job["inputPath"] and Path(job["inputPath"]).exists():
+                    Path(job["inputPath"]).unlink()  # temporário removido
+            except OSError:
+                pass
+
+
+threading.Thread(target=worker, daemon=True).start()
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+@app.get("/health")
+def health() -> dict:
+    return {"ok": True}
+
+
+@app.get("/capabilities")
+def capabilities(authorization: str = Header(default="")) -> dict:
+    require_token(authorization)
+    device = "cpu"
+    gpu_name = None
+    vram = None
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            device = "cuda"
+            gpu_name = torch.cuda.get_device_name(0)
+            vram = round(torch.cuda.get_device_properties(0).total_memory / 1e9, 1)
+    except Exception:  # noqa: BLE001 — torch ausente é normal no perfil leve
+        pass
+
+    def free_gb() -> Optional[float]:
+        try:
+            return round(shutil.disk_usage(str(DATA)).free / 1e9, 1)
+        except OSError:
+            return None
+
+    return {
+        "name": "ki-karro-oke-server",
+        "version": app.version,
+        "hardware": {"device": device, "gpuName": gpu_name, "totalVramGb": vram, "freeDiskGb": free_gb()},
+        "services": [
+            {
+                "id": s["id"],
+                "label": s["label"],
+                "models": s["models"],
+            }
+            for s in SERVICES.values()
+        ],
+    }
+
+
+@app.post("/jobs", status_code=202)
+async def create_job(
+    authorization: str = Header(default=""),
+    service: str = Form(...),
+    model: Optional[str] = Form(None),
+    params: Optional[str] = Form(None),
+    hash: Optional[str] = Form(None),  # noqa: A002 — nome do campo no contrato
+    file: UploadFile = File(...),
+) -> dict:
+    require_token(authorization)
+    if service not in SERVICES:
+        raise HTTPException(status_code=400, detail=f"Serviço desconhecido: {service}")
+
+    parsed: dict = {}
+    if params:
+        try:
+            parsed = json.loads(params)
+            if not isinstance(parsed, dict):
+                raise ValueError
+        except ValueError:
+            raise HTTPException(status_code=400, detail="params precisa ser um objeto JSON")
+
+    ext = Path(file.filename or "audio").suffix or ".bin"
+    upload_path = UPLOAD / f"{uuid.uuid4()}{ext}"
+    with upload_path.open("wb") as out:
+        shutil.copyfileobj(file.file, out)
+
+    import hashlib
+
+    file_hash = hash or hashlib.sha256(upload_path.read_bytes()).hexdigest()
+    key = result_key(file_hash, service, model, parsed)
+
+    # Reuso: mesmo áudio + serviço + modelo + params → resposta imediata.
+    cached = result_dir(key)
+    if (cached / "_meta.json").exists():
+        files = json.loads((cached / "_meta.json").read_text())["files"]
+        job = {
+            "id": uuid.uuid4().hex[:12],
+            "service": service,
+            "model": model,
+            "params": parsed,
+            "state": "done",
+            "progress": 1.0,
+            "inputPath": upload_path,
+            "resultKey": key,
+            "inputHash": file_hash,
+            "files": [{"name": f, "sizeBytes": (cached / f).stat().st_size} for f in files],
+            "createdAt": time.time(),
+            "note": "reaproveitado",
+        }
+        with _jobs_lock:
+            _jobs[job["id"]] = job
+        upload_path.unlink(missing_ok=True)
+        return {"jobId": job["id"], "reused": True}
+
+    job = {
+        "id": uuid.uuid4().hex[:12],
+        "service": service,
+        "model": model,
+        "params": parsed,
+        "state": "queued",
+        "progress": None,
+        "inputPath": upload_path,
+        "resultKey": key,
+        "inputHash": file_hash,
+        "files": None,
+        "error": None,
+        "createdAt": time.time(),
+        "note": "",
+    }
+    with _jobs_lock:
+        _jobs[job["id"]] = job
+    _queue.put(job["id"])
+    return {"jobId": job["id"], "reused": False}
+
+
+@app.get("/jobs")
+def list_jobs(authorization: str = Header(default="")) -> dict:
+    require_token(authorization)
+    with _jobs_lock:
+        jobs = sorted(_jobs.values(), key=lambda j: j["createdAt"], reverse=True)
+        return {"jobs": [public_job(j) for j in jobs]}
+
+
+@app.get("/jobs/{job_id}")
+def get_job(job_id: str, authorization: str = Header(default="")) -> dict:
+    require_token(authorization)
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Tarefa não encontrada")
+        queued_ahead = sum(1 for j in _jobs.values() if j["state"] == "queued")
+        out = public_job(job)
+        if job["state"] == "queued":
+            out["queuedAhead"] = max(0, queued_ahead - 1)
+        return out
+
+
+@app.delete("/jobs/{job_id}")
+def cancel(job_id: str, authorization: str = Header(default="")) -> dict:
+    require_token(authorization)
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Tarefa não encontrada")
+        if job["state"] in ("done", "error"):
+            raise HTTPException(status_code=409, detail="Tarefa já finalizada")
+        job["state"] = "cancelled"
+        job["error"] = None
+    return {"ok": True}
+
+
+@app.get("/jobs/{job_id}/files/{name}")
+def job_file(job_id: str, name: str, authorization: str = Header(default="")) -> FileResponse:
+    require_token(authorization)
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Tarefa não encontrada")
+        allowed = {f["name"] for f in (job.get("files") or [])}
+    if name not in allowed:
+        raise HTTPException(status_code=404, detail="Arquivo não faz parte da tarefa")
+    path = result_dir(job["resultKey"]) / name
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Arquivo não encontrado")
+    return FileResponse(path, filename=name)
+PYEOF
+
+# ---------------------------------------------------------------------------
+cat > "$DEST/requirements.txt" <<'EOF'
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+# --- Serviços (comente a linha do que não quiser: a imagem fica menor) ---
+audio-separator>=0.48
+stable-ts>=2.19
+faster-whisper>=1.0
+EOF
+
+cat > "$DEST/Dockerfile" <<'EOF'
+FROM python:3.11-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app/ /app
+ENV KIKARRO_MODELS_DIR=/models KIKARRO_DATA_DIR=/data
+VOLUME ["/models", "/data"]
+EXPOSE 8000
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+EOF
+
+cat > "$DEST/docker-compose.yml" <<'EOF'
+services:
+  kikarro:
+    build: .
+    container_name: ki-karro-oke-server
+    ports:
+      - "8000:8000"
+    environment:
+      KIKARRO_TOKEN: ${KIKARRO_TOKEN:-}
+      # Para liberar outras origens (ex.: servidor na rede da Ameciclo):
+      # KIKARRO_CORS: "^https?://(localhost|192\\.168\\..*)(:\\d+)?$"
+    volumes:
+      - kikarro-models:/models
+      - kikarro-data:/data
+    restart: unless-stopped
+
+volumes:
+  kikarro-models:
+  kikarro-data:
+EOF
+
+cat > "$DEST/.env" <<EOF
+KIKARRO_TOKEN=$TOKEN
+EOF
+
+cat > "$DEST/README.md" <<EOF
+# ki-karro-oke-server (gerado localmente — não versionado)
+
+Subir:    docker compose up -d --build
+Parar:    docker compose down
+Docs:     http://localhost:8000/docs
+Token:    $TOKEN
+
+No editor: aba Plugins → "servidores" → adicionar http://localhost:8000
+           com o token acima. Modelos baixam na 1ª execução de cada serviço.
+EOF
+
+# Mantém a pasta gerada fora do git.
+if [[ -f .gitignore ]] && ! grep -q "^ki-karro-oke-server/$" .gitignore; then
+  echo "ki-karro-oke-server/" >> .gitignore
+fi
+
+echo "✓ arquivos gerados em $DEST/"
+
+if [[ "$BUILD" == "1" ]]; then
+  echo "→ docker compose up -d --build (primeira vez baixa ~2–4GB; pode levar vários minutos)…"
+  (cd "$DEST" && docker compose up -d --build)
+  echo
+  echo "✓ Servidor no ar: http://localhost:8000  (token: $TOKEN)"
+  echo "  No editor: aba Plugins → 'servidores' → adicionar http://localhost:8000 (token: $TOKEN)"
+  echo "  Docs/OpenAPI: http://localhost:8000/docs"
+else
+  echo "Para subir: cd $DEST && docker compose up -d --build"
+  echo "Token gerado: $TOKEN"
+fi

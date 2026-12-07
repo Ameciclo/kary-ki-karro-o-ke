@@ -176,8 +176,6 @@
 </script>
 
 <div class="p-4">
-	<h2 class="mb-3 text-lg font-semibold text-zinc-50">{t('Mídia', 'Media')}</h2>
-
 	{#if editorState.project}
 		<div class="space-y-4">
 			<!-- ============================================================ -->

@@ -3,6 +3,12 @@
 	import { appSettings, createPluginContext, editorState, runPluginUpdate } from './state.svelte'
 	import { pluginCategoryLabels, plugins } from '$lib/kary/plugins/registry'
 	import type { KaryPlugin, PluginOption, PluginResult, PluginValue } from '$lib/kary/plugins/types'
+	import {
+		loadServiceRegistry,
+		saveServiceRegistry,
+		type ServiceRegistry,
+	} from '$lib/kary/services/storage'
+	import ServersManager from './ServersManager.svelte'
 
 	let selectedId = $state(plugins[0]?.id ?? '')
 	let params = $state<Record<string, PluginValue>>({})
@@ -13,6 +19,35 @@
 	let busy = $state(false)
 	let message = $state<{ text: string; tone: 'info' | 'success' | 'error' } | null>(null)
 	let fileInput: HTMLInputElement | undefined = $state()
+	let serversOpen = $state(false)
+	let registry = $state<ServiceRegistry>(loadServiceRegistry())
+
+	function persistRegistry(): void {
+		saveServiceRegistry($state.snapshot(registry))
+	}
+
+	/** Server chosen for the selected plugin's service (if it needs one). */
+	const serviceServer = $derived.by(() => {
+		if (!selected?.service) return null
+		return (
+			registry.servers.find((s) => s.id === registry.serviceDefaults[selected.service!]) ??
+			registry.servers.find((s) => s.id === registry.defaultServerId) ??
+			registry.servers[0] ??
+			null
+		)
+	})
+
+	function setServiceServer(id: string): void {
+		if (!selected?.service) return
+		registry.serviceDefaults[selected.service] = id
+		persistRegistry()
+	}
+
+	function toggleServers(): void {
+		serversOpen = !serversOpen
+		// Refresh the local copy after manager edits.
+		if (!serversOpen) registry = loadServiceRegistry()
+	}
 
 	const selected = $derived(plugins.find((plugin) => plugin.id === selectedId) ?? plugins[0])
 	const fields = $derived.by(() => {
@@ -88,31 +123,40 @@
 
 <div class="flex h-full min-h-0 flex-col gap-4 p-4">
 	<header class="flex items-start justify-between gap-4">
-		<div>
-			<h2 class="text-base font-semibold text-zinc-100">{t('Plugins', 'Plugins')}</h2>
-			<p class="mt-1 text-xs text-zinc-500">
-				{t(
-					'Ferramentas locais e serviços opcionais, executados sob demanda.',
-					'Local tools and optional services, run on demand.',
-				)}
-			</p>
-		</div>
-		{#if appSettings.parodyMode && editorState.project}
-			<div class="flex shrink-0 items-center gap-1.5 text-[11px]">
-				<span class="text-zinc-500">{t('versão ativa', 'active version')}</span>
-				<span
-					class="rounded-full px-2 py-0.5 font-medium ring-1 ring-inset
+		<p class="mt-1 text-xs text-zinc-500">
+			{t(
+				'Ferramentas locais e serviços opcionais, executados sob demanda.',
+				'Local tools and optional services, run on demand.',
+			)}
+		</p>
+		<div class="flex shrink-0 items-center gap-3">
+			{#if appSettings.parodyMode && editorState.project}
+				<div class="flex items-center gap-1.5 text-[11px]">
+					<span class="text-zinc-500">{t('versão ativa', 'active version')}</span>
+					<span
+						class="rounded-full px-2 py-0.5 font-medium ring-1 ring-inset
+							{editorState.project.activeLyrics === 'parody'
+							? 'bg-pink-950 text-pink-200 ring-pink-700'
+							: 'bg-sky-950 text-sky-200 ring-sky-800'}"
+					>
 						{editorState.project.activeLyrics === 'parody'
-						? 'bg-pink-950 text-pink-200 ring-pink-700'
-						: 'bg-sky-950 text-sky-200 ring-sky-800'}"
-				>
-					{editorState.project.activeLyrics === 'parody'
-						? t('Paródia', 'Parody')
-						: t('Original', 'Original')}
-				</span>
-			</div>
-		{/if}
+							? t('Paródia', 'Parody')
+							: t('Original', 'Original')}
+					</span>
+				</div>
+			{/if}
+			<button
+				class="cursor-pointer rounded px-2 py-1 text-[11px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+				onclick={toggleServers}
+			>
+				{serversOpen ? t('▾ fechar servidores', '▾ close servers') : t('▸ servidores', '▸ servers')}
+			</button>
+		</div>
 	</header>
+
+	{#if serversOpen}
+		<ServersManager />
+	{/if}
 
 	<div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[220px_1fr]">
 		<aside class="min-h-0 overflow-y-auto rounded border border-zinc-800 bg-zinc-900/40">
@@ -136,6 +180,37 @@
 			{#if selected}
 				<h3 class="text-sm font-semibold text-zinc-100">{selected.name}</h3>
 				<p class="mt-1 text-xs leading-relaxed text-zinc-400">{selected.description}</p>
+
+				{#if selected.service}
+					<!-- Per-plugin connection block: where this service runs. -->
+					<div
+						class="mt-4 flex flex-wrap items-center gap-2 rounded border border-zinc-800 bg-zinc-800/30 px-3 py-2 text-xs"
+					>
+						<span class="text-zinc-400">{t('Servidor', 'Server')}</span>
+						{#if registry.servers.length === 0}
+							<span class="text-zinc-500">{t('nenhum cadastrado', 'none registered')}</span>
+						{:else}
+							<select
+								class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-100 outline-none focus:border-zinc-500"
+								value={serviceServer?.id ?? ''}
+								onchange={(e) => setServiceServer(e.currentTarget.value)}
+							>
+								{#each registry.servers as server (server.id)}
+									<option value={server.id}>{server.name}</option>
+								{/each}
+							</select>
+						{/if}
+						<button
+							class="ml-auto cursor-pointer rounded px-2 py-1 text-[11px] text-zinc-300 transition-colors hover:bg-zinc-700"
+							title={t('Adicionar, testar e gerenciar servidores', 'Add, test and manage servers')}
+							onclick={() => {
+								if (!serversOpen) serversOpen = true
+							}}
+						>
+							{t('Gerenciar servidores', 'Manage servers')}
+						</button>
+					</div>
+				{/if}
 
 				{#if pendingOptions}
 					<div class="mt-5">
