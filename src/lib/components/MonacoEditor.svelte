@@ -57,10 +57,10 @@
 
 		if (!lyricsLineNumbers) {
 			return {
-				lineNumbers: (lineNumber) =>
-					annotations?.get(lineNumber)
-						? `${lineNumber}${annotations.get(lineNumber)}`
-						: String(lineNumber),
+				lineNumbers: (lineNumber) => {
+					const annotation = annotations?.get(lineNumber)
+					return annotation ? `${annotation}|${lineNumber}` : String(lineNumber)
+				},
 				lineNumbersMinChars: 3 + annotationChars,
 			}
 		}
@@ -76,7 +76,7 @@
 			lineNumbers: (lineNumber) => {
 				const label = labels.get(lineNumber) ?? ''
 				const annotation = annotations?.get(lineNumber)
-				return annotation ? `${label}${annotation}` : label
+				return annotation ? `${annotation}|${label}` : label
 			},
 			lineNumbersMinChars: maxDigits + 2 + annotationChars,
 		}

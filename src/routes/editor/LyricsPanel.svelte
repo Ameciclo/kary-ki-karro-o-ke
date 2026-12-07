@@ -12,6 +12,7 @@
 
 	let showOriginal = $state(true)
 	let showParody = $state(true)
+	let showDelta = $state(true)
 	let syncScroll = $state(true)
 	let topLine = $state(1)
 
@@ -49,7 +50,7 @@
 	 * line number — replaces the old bottom diagnostics table.
 	 */
 	const parodyDeltaAnnotations = $derived.by(() => {
-		if (!showPar) return undefined
+		if (!showPar || !showDelta) return undefined
 		const annotations = new Map<number, string>()
 
 		const doc = editorState.project ? parseLyrics(editorState.project.parodyLyrics) : null
@@ -65,17 +66,17 @@
 			if (!parody && !original) continue
 
 			if (!original) {
-				if (parody) annotations.set(node.range.start.line, ` +${countLineSyllables(parody)}`)
+				if (parody) annotations.set(node.range.start.line, `+${countLineSyllables(parody)}`)
 				continue
 			}
 			if (!parody) {
-				annotations.set(node.range.start.line, ` -${countLineSyllables(original)}`)
+				annotations.set(node.range.start.line, `-${countLineSyllables(original)}`)
 				continue
 			}
 
 			const delta = countLineSyllables(parody) - countLineSyllables(original)
 			if (delta !== 0) {
-				annotations.set(node.range.start.line, ` ${delta > 0 ? '+' : '-'}${Math.abs(delta)}`)
+				annotations.set(node.range.start.line, `${delta > 0 ? '+' : '-'}${Math.abs(delta)}`)
 			}
 		}
 		return annotations
@@ -115,6 +116,11 @@
 					class="flex items-center gap-1 text-zinc-300"
 					title="Rola os dois editores juntos para ver as mesmas linhas lado a lado"
 					><input type="checkbox" bind:checked={syncScroll} /> Rolagem sincronizada</label
+				>
+				<label
+					class="flex items-center gap-1 text-zinc-300"
+					title="Mostra, à esquerda do número de cada linha da paródia, o delta de sílabas em relação à original (ex.: +2|12). Estimativa textual, não é tempo/sincronia."
+					><input type="checkbox" bind:checked={showDelta} /> Diferença silábica</label
 				>
 				<button
 					class="ml-auto cursor-pointer rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-200 hover:bg-zinc-700"
@@ -197,13 +203,15 @@
 				<div class="flex min-h-0 min-w-0 flex-col">
 					<div class="flex items-center px-3 py-1.5 text-xs">
 						<span class="font-medium text-pink-300">Paródia</span>
-						<span
-							class="ml-auto text-[10px] text-zinc-500"
-							title="Delta de sílabas por linha em relação à original (estimativa textual)"
-							>Δ por linha no gutter</span
-						>
+						{#if showDelta}
+							<span
+								class="ml-auto text-[10px] text-amber-300/80"
+								title="Delta de sílabas por linha em relação à original (estimativa textual)"
+								>Δ por linha em âmbar</span
+							>
+						{/if}
 					</div>
-					<div class="min-h-0 flex-1">
+					<div class="min-h-0 flex-1" class:parody-gutter={showDelta}>
 						<MonacoEditor
 							value={editorState.project.parodyLyrics}
 							onchange={handleParodyChange}
@@ -229,3 +237,11 @@
 		<p class="p-4 text-zinc-500">Nenhum projeto carregado.</p>
 	{/if}
 </div>
+
+<style>
+	/* Amber gutter for the parody column while the syllable delta is visible. */
+	:global(.parody-gutter .line-numbers),
+	:global(.parody-gutter .line-numbers.active-line-number) {
+		color: #fcd34d !important;
+	}
+</style>
