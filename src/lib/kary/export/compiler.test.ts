@@ -97,6 +97,12 @@ describe('compile', () => {
 
 	it('emits BG_LAYER for an animation layer', () => {
 		const project = makeProject({
+			tempo: { ...defaultTempo, bpm: 120, anchor: 2 },
+			timing: [
+				{ lineIndex: 1, start: 3, wordTimings: [] },
+				{ lineIndex: 2, start: 7, wordTimings: [] },
+				{ lineIndex: 3, start: 7, duration: 2, wordTimings: [] },
+			],
 			layers: [
 				{
 					kind: 'animation',
@@ -107,6 +113,11 @@ describe('compile', () => {
 					speed: 1.5,
 					seed: 777,
 					opacity: 0.8,
+					count: 9,
+					scale: 1.2,
+					intensity: 0.8,
+					dim: 0.1,
+					svgRef: 'hero.svg',
 				},
 			],
 		})
@@ -121,6 +132,16 @@ describe('compile', () => {
 				expect(bgInstr.layer.seed).toBe(777)
 				expect(bgInstr.layer.speed).toBe(1.5)
 				expect(bgInstr.layer.opacity).toBe(0.8)
+				expect(bgInstr.layer.count).toBe(9)
+				expect(bgInstr.layer.scale).toBe(1.2)
+				expect(bgInstr.layer.intensity).toBe(0.8)
+				expect(bgInstr.layer.dim).toBe(0.1)
+				expect(bgInstr.layer.mediaRef).toBe('hero.svg')
+				// Reactivity inputs baked at compile time.
+				expect(bgInstr.layer.bpm).toBe(120)
+				expect(bgInstr.layer.anchor).toBe(2)
+				// Unique, sorted line starts (duplicates collapse).
+				expect(bgInstr.layer.lineStarts).toEqual([3, 7])
 			}
 		}
 	})

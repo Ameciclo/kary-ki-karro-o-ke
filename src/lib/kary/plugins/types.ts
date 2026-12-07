@@ -6,7 +6,7 @@
  * can be added later as new plugins without changing the UI contract.
  */
 
-import type { ActiveLyrics, LineTiming, Project } from '$lib/kary/kary'
+import type { ActiveLyrics, AnimationLayer, LineTiming, Project } from '$lib/kary/kary'
 
 export type PluginCategory = 'lyrics' | 'audio' | 'processing' | 'visual'
 
@@ -56,6 +56,8 @@ export interface PluginContext {
 	setActiveLyrics(which: ActiveLyrics): void
 	/** Set the project tempo (BPM and optional beat-grid anchor), undoable. */
 	applyTempo(bpm: number, anchor?: number): void
+	/** Add (or replace the existing) animation background layer, undoable. */
+	applyAnimationLayer(layer: AnimationLayer, replace: boolean): void
 	/** Decoded mono mix of the first enabled audio track, for local analysis. */
 	readMonoAudio(): Promise<MonoAudioData | null>
 	/** Offer a text file to the browser as a download (export plugins). */

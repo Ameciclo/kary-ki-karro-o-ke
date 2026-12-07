@@ -165,6 +165,14 @@ export function compile(project: Project, mediaDuration: number, fps: number): P
 						speed: layer.speed,
 						seed: layer.seed,
 						opacity: layer.opacity,
+						count: layer.count ?? 12,
+						scale: layer.scale ?? 1,
+						intensity: layer.intensity ?? 0.5,
+						dim: layer.dim ?? 0.25,
+						...(layer.svgRef ? { mediaRef: layer.svgRef } : {}),
+						bpm: project.tempo.bpm,
+						anchor: project.tempo.anchor,
+						lineStarts: [...new Set(project.timing.map((t) => t.start))].sort((a, b) => a - b),
 					},
 				}
 				break

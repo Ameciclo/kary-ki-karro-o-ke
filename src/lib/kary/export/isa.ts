@@ -63,6 +63,22 @@ export interface BgImageDef {
 	rotation: number
 }
 
+/**
+ * Deterministic audio features, precomputed once from the decoded audio and
+ * attached to animation layer defs by the host (preview and export). Sampled
+ * by absolute time, so preview and export see identical values.
+ */
+export interface AudioFeaturesData {
+	/** Seconds between feature samples. */
+	hop: number
+	/** Normalized overall loudness per hop (0..1). */
+	intensity: number[]
+	/** Normalized low-frequency energy per hop (0..1). */
+	bass: number[]
+	/** Normalized high-frequency energy per hop (0..1). */
+	treble: number[]
+}
+
 export interface BgAnimationDef {
 	kind: 'animation'
 	theme: AnimationTheme
@@ -71,6 +87,24 @@ export interface BgAnimationDef {
 	speed: number
 	seed: number
 	opacity: number
+	/** How many moving elements the template draws. */
+	count: number
+	/** Element size multiplier. */
+	scale: number
+	/** Visual intensity 0..1: movement amplitude and reactivity gain. */
+	intensity: number
+	/** Dark overlay 0..1 painted above this layer for lyric legibility. */
+	dim: number
+	/** Custom hero-element SVG (project media path), when provided. */
+	mediaRef?: string
+	/** Project tempo baked in for beat-synced motion. 0 = no beat sync. */
+	bpm: number
+	/** Beat-grid anchor in seconds. */
+	anchor: number
+	/** Line start times (seconds) for line-transition pulses. */
+	lineStarts: number[]
+	/** Audio features, attached by the host after compile (optional). */
+	features?: AudioFeaturesData
 }
 
 export type BgLayerDef = BgColorDef | BgGradientDef | BgVideoDef | BgImageDef | BgAnimationDef

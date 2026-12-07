@@ -17,15 +17,17 @@
 		defaultColorLayer,
 		defaultGradientLayer,
 	} from '$lib/kary/defaults'
-	import { animationThemes } from '$lib/kary/render/animation'
+	import { backgroundCatalogue } from '$lib/kary/render/backgrounds'
 	import type { AnimationTheme, BackgroundLayer } from '$lib/kary/kary'
 	import {
 		addMediaFile,
 		editorState,
 		markDirty,
 		moveLayer,
+		removeAnimationSvg,
 		removeAudio,
 		removeLayer,
+		setAnimationSvg,
 		toggleAudioEnabled,
 		toggleLayerEnabled,
 	} from './state.svelte'
@@ -689,7 +691,7 @@
 											markDirty()
 										}}
 									>
-										{#each animationThemes as theme (theme.id)}
+										{#each backgroundCatalogue as theme (theme.id)}
 											<option value={theme.id}>{theme.label}</option>
 										{/each}
 									</select>
@@ -762,6 +764,125 @@
 									</button>
 									<span class="text-xs text-zinc-500">mesma seed = mesma animação</span>
 								</label>
+
+								<!-- Template knobs: quantity, size, intensity, legibility -->
+								<label class="flex items-center gap-2">
+									<span
+										class="w-16 text-xs text-zinc-400"
+										title="Quantos elementos móveis o template desenha">Quantidade</span
+									>
+									<input
+										type="range"
+										min="3"
+										max="40"
+										step="1"
+										class="flex-1"
+										value={layer.count ?? 12}
+										oninput={(e) => {
+											layer.count = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<span class="w-10 text-right text-xs text-zinc-400 tabular-nums"
+										>{layer.count ?? 12}</span
+									>
+								</label>
+								<label class="flex items-center gap-2">
+									<span class="w-16 text-xs text-zinc-400" title="Tamanho dos elementos"
+										>Tamanho</span
+									>
+									<input
+										type="range"
+										min="0.5"
+										max="2"
+										step="0.1"
+										class="flex-1"
+										value={layer.scale ?? 1}
+										oninput={(e) => {
+											layer.scale = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<span class="w-10 text-right text-xs text-zinc-400 tabular-nums"
+										>{(layer.scale ?? 1).toFixed(1)}x</span
+									>
+								</label>
+								<label class="flex items-center gap-2">
+									<span
+										class="w-16 text-xs text-zinc-400"
+										title="Amplitude do movimento e ganho da reatividade ao áudio/letra"
+										>Intensidade</span
+									>
+									<input
+										type="range"
+										min="0"
+										max="1"
+										step="0.05"
+										class="flex-1"
+										value={layer.intensity ?? 0.5}
+										oninput={(e) => {
+											layer.intensity = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<span class="w-10 text-right text-xs text-zinc-400 tabular-nums"
+										>{Math.round((layer.intensity ?? 0.5) * 100)}%</span
+									>
+								</label>
+								<label class="flex items-center gap-2">
+									<span
+										class="w-16 text-xs text-zinc-400"
+										title="Véu escuro sobre o fundo para manter a letra legível (contraste)"
+										>Legibilidade</span
+									>
+									<input
+										type="range"
+										min="0"
+										max="1"
+										step="0.05"
+										class="flex-1"
+										value={layer.dim ?? 0.25}
+										oninput={(e) => {
+											layer.dim = Number(e.currentTarget.value)
+											markDirty()
+										}}
+									/>
+									<span class="w-10 text-right text-xs text-zinc-400 tabular-nums"
+										>{Math.round((layer.dim ?? 0.25) * 100)}%</span
+									>
+								</label>
+
+								<!-- Custom hero SVG -->
+								<div class="flex items-center gap-2">
+									<span
+										class="w-16 text-xs text-zinc-400"
+										title="Substitui o elemento principal do template (bicicleta, coração...) por um SVG seu"
+										>SVG</span
+									>
+									{#if layer.svgRef}
+										<span class="min-w-0 flex-1 truncate text-xs text-zinc-300">
+											{editorState.mediaFiles.get(layer.svgRef)?.name ?? layer.svgRef}
+										</span>
+										<button
+											class="cursor-pointer rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-300 transition-colors hover:bg-zinc-600"
+											title="Remove o SVG personalizado e volta ao desenho padrão do template"
+											onclick={() => removeAnimationSvg(i)}
+										>
+											Remover
+										</button>
+									{:else}
+										<input
+											type="file"
+											accept=".svg,image/svg+xml"
+											class="min-w-0 flex-1 text-xs text-zinc-400 file:mr-2 file:cursor-pointer file:rounded file:border-0 file:bg-zinc-700 file:px-2 file:py-1 file:text-xs file:text-zinc-200"
+											title="SVG com largura/altura definidas no viewBox"
+											onchange={(e) => {
+												const file = (e.currentTarget as HTMLInputElement).files?.[0]
+												if (file) setAnimationSvg(i, file)
+											}}
+										/>
+									{/if}
+								</div>
 							{/if}
 
 							<!-- Opacity (all layers) -->

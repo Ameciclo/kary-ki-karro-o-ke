@@ -2,6 +2,7 @@ import { importLyricsFilePlugin } from './lyrics/import-file'
 import { exportLyricsPlugin } from './lyrics/export-lyrics'
 import { lrclibPlugin } from './lyrics/lrclib'
 import { detectBpmPlugin } from './audio/detect-bpm'
+import { animatedBackgroundsPlugin } from './visual/animated-backgrounds'
 import type { KaryPlugin, PluginCategory } from './types'
 
 /**
@@ -13,6 +14,7 @@ export const plugins: KaryPlugin[] = [
 	exportLyricsPlugin,
 	lrclibPlugin,
 	detectBpmPlugin,
+	animatedBackgroundsPlugin,
 ]
 
 export const pluginCategoryLabels: Record<PluginCategory, { pt: string; en: string }> = {

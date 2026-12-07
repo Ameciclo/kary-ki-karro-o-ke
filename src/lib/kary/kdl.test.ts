@@ -22,6 +22,11 @@ layers {
         color2 "#0e7490"
         speed 1.5
         seed 424242
+        count 9
+        scale 1.2
+        intensity 0.8
+        dim 0.1
+        svg-ref "hero.svg"
     }
 }
 
@@ -129,6 +134,11 @@ describe('KDL serialization', () => {
 			speed: 1.5,
 			seed: 424242,
 			opacity: 1,
+			count: 9,
+			scale: 1.2,
+			intensity: 0.8,
+			dim: 0.1,
+			svgRef: 'hero.svg',
 		})
 	})
 

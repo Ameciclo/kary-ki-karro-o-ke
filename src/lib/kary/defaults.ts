@@ -51,6 +51,10 @@ export const defaultAnimationLayer: Omit<AnimationLayer, 'seed'> = {
 	color2: '#0e7490',
 	speed: 1,
 	opacity: 1,
+	count: 12,
+	scale: 1,
+	intensity: 0.5,
+	dim: 0.25,
 }
 
 export const defaultOverlay: Overlay = {

@@ -150,7 +150,19 @@ function readLayers(doc: Document): BackgroundLayer[] {
 			result.push(layer)
 		} else if (name === 'animation') {
 			const themeArg = String(node.children?.findNodeByName('theme')?.getArgument(0) ?? 'aurora')
-			const themes: AnimationTheme[] = ['aurora', 'waves', 'particles', 'starfield', 'bubbles']
+			const themes: AnimationTheme[] = [
+				'aurora',
+				'waves',
+				'particles',
+				'starfield',
+				'bubbles',
+				'city-bike',
+				'nature-bike',
+				'turnstiles',
+				'hearts',
+				'cycling-abstract',
+			]
+			const svgRef = node.children?.findNodeByName('svg-ref')?.getArgument(0)
 			const layer: AnimationLayer = {
 				kind: 'animation',
 				enabled: node.children?.findNodeByName('enabled')?.getArgument(0) !== false,
@@ -162,6 +174,11 @@ function readLayers(doc: Document): BackgroundLayer[] {
 				speed: Number(node.children?.findNodeByName('speed')?.getArgument(0) ?? 1),
 				seed: Number(node.children?.findNodeByName('seed')?.getArgument(0) ?? 0),
 				opacity: Number(node.children?.findNodeByName('opacity')?.getArgument(0) ?? 1),
+				count: Number(node.children?.findNodeByName('count')?.getArgument(0) ?? 12),
+				scale: Number(node.children?.findNodeByName('scale')?.getArgument(0) ?? 1),
+				intensity: Number(node.children?.findNodeByName('intensity')?.getArgument(0) ?? 0.5),
+				dim: Number(node.children?.findNodeByName('dim')?.getArgument(0) ?? 0.25),
+				...(svgRef ? { svgRef: String(svgRef) } : {}),
 			}
 			result.push(layer)
 		}
@@ -612,6 +629,14 @@ function buildLayers(layers: BackgroundLayer[]): Node {
 				child.appendNode(nodeWithArg('color2', layer.color2))
 				if (layer.speed !== 1) child.appendNode(nodeWithArg('speed', layer.speed))
 				child.appendNode(nodeWithArg('seed', layer.seed))
+				if (layer.count != null && layer.count !== 12)
+					child.appendNode(nodeWithArg('count', layer.count))
+				if (layer.scale != null && layer.scale !== 1)
+					child.appendNode(nodeWithArg('scale', layer.scale))
+				if (layer.intensity != null && layer.intensity !== 0.5)
+					child.appendNode(nodeWithArg('intensity', layer.intensity))
+				if (layer.dim != null && layer.dim !== 0.25) child.appendNode(nodeWithArg('dim', layer.dim))
+				if (layer.svgRef) child.appendNode(nodeWithArg('svg-ref', layer.svgRef))
 				if (!layer.enabled) child.appendNode(nodeWithArg('enabled', false))
 				if (layer.opacity !== 1) child.appendNode(nodeWithArg('opacity', layer.opacity))
 				node.appendNode(child)

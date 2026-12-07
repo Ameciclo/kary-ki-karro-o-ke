@@ -331,6 +331,14 @@ async function runExport(
 			const bitmap = await createImageBitmap(blob)
 			renderer.setMedia(layer.mediaRef, bitmap)
 			decodedImageCount++
+		} else if (layer.kind === 'animation' && layer.mediaRef && mediaFiles[layer.mediaRef]) {
+			// Custom hero SVG (rasterized to PNG on the main thread) — decode the
+			// same way as image layers so preview and export match.
+			debug('Decoding animation hero SVG', { mediaRef: layer.mediaRef })
+			const blob = new Blob([mediaFiles[layer.mediaRef]])
+			const bitmap = await createImageBitmap(blob)
+			renderer.setMedia(layer.mediaRef, bitmap)
+			decodedImageCount++
 		}
 	}
 	debug('Image decode complete', { decodedImageCount })

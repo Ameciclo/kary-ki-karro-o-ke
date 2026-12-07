@@ -26,6 +26,7 @@ import { getFontString } from '../font'
 import { gapRendersSpace, lineContentWidth, lineTextLeft, spaceGapWidth } from '../lyrics/measure'
 import { mixOklab, parseCssColor } from './color'
 import { drawAnimation } from './animation'
+import { drawAnimatedBackground } from './backgrounds'
 
 /** Both context flavors share the full 2D drawing API surface we use. */
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -364,16 +365,35 @@ export class ProgramRenderer {
 	}
 
 	private drawAnimationLayer(c: Ctx2D, layer: BgAnimationDef, time: number): void {
-		drawAnimation(layer.theme, {
-			ctx: c,
-			width: this.width,
-			height: this.height,
-			time,
-			seed: layer.seed,
-			speed: layer.speed > 0 ? layer.speed : 1,
-			color1: layer.color1,
-			color2: layer.color2,
-		})
+		drawAnimatedBackground(
+			layer.theme,
+			{
+				ctx: c,
+				width: this.width,
+				height: this.height,
+				time,
+				seed: layer.seed,
+				speed: layer.speed > 0 ? layer.speed : 1,
+				color1: layer.color1,
+				color2: layer.color2,
+				count: layer.count,
+				scale: layer.scale,
+				intensity: layer.intensity,
+			},
+			{
+				features: layer.features,
+				bpm: layer.bpm,
+				anchor: layer.anchor,
+				lineStarts: layer.lineStarts,
+			},
+			layer.mediaRef ? (this.media.get(layer.mediaRef) ?? null) : null,
+		)
+
+		// Legibility: a dark veil above this layer (text draws later, above it).
+		if (layer.dim > 0) {
+			c.fillStyle = `rgba(0, 0, 0, ${Math.min(1, Math.max(0, layer.dim)).toFixed(3)})`
+			c.fillRect(0, 0, this.width, this.height)
+		}
 	}
 
 	private drawGradientLayer(c: Ctx2D, layer: BgGradientDef): void {

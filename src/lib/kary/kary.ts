@@ -53,7 +53,19 @@ export type BackgroundLayer = ColorLayer | GradientLayer | VideoLayer | ImageLay
 export type BackdropBlurMode = 'alpha' | 'screen'
 
 /** Procedural background animation themes. */
-export type AnimationTheme = 'aurora' | 'waves' | 'particles' | 'starfield' | 'bubbles'
+export type AnimationTheme =
+	// Basic ambient painters
+	| 'aurora'
+	| 'waves'
+	| 'particles'
+	| 'starfield'
+	| 'bubbles'
+	// Composed templates (movements + elements + audio reactivity)
+	| 'city-bike'
+	| 'nature-bike'
+	| 'turnstiles'
+	| 'hearts'
+	| 'cycling-abstract'
 
 export interface ColorLayer {
 	kind: 'color'
@@ -120,6 +132,16 @@ export interface AnimationLayer {
 	/** Deterministic seed — same seed always renders the same animation. */
 	seed: number
 	opacity: number
+	/** How many moving elements the template draws (templates only). */
+	count?: number
+	/** Element size multiplier (templates only). */
+	scale?: number
+	/** Visual intensity 0..1: movement amplitude and audio reactivity gain (templates only). */
+	intensity?: number
+	/** Dark overlay 0..1 painted above this layer to keep lyrics legible. */
+	dim?: number
+	/** Project media path of a custom SVG that replaces the template's hero element. */
+	svgRef?: string
 }
 
 // ---------------------------------------------------------------------------

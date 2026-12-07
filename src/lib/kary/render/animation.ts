@@ -10,6 +10,8 @@
 import type { AnimationTheme } from '../kary'
 import type { Ctx2D } from './renderer'
 
+export type { Ctx2D }
+
 export interface AnimationFrame {
 	ctx: Ctx2D
 	width: number
@@ -23,6 +25,12 @@ export interface AnimationFrame {
 	/** Palette. */
 	color1: string
 	color2: string
+	/** How many moving elements the template draws. */
+	count?: number
+	/** Element size multiplier. */
+	scale?: number
+	/** Visual intensity 0..1 (templates). */
+	intensity?: number
 }
 
 export const animationThemes: { id: AnimationTheme; label: string }[] = [
@@ -198,7 +206,7 @@ function drawBubbles(f: AnimationFrame): void {
 	}
 }
 
-const painters: Record<AnimationTheme, (f: AnimationFrame) => void> = {
+const painters: Partial<Record<AnimationTheme, (f: AnimationFrame) => void>> = {
 	aurora: drawAurora,
 	waves: drawWaves,
 	particles: drawParticles,

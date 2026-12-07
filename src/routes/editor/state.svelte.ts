@@ -27,6 +27,8 @@ import { prepareLines, type Segment } from '$lib/kary/lyrics/layout'
 import { createTombstone, reconcile } from '$lib/kary/lyrics/reconcile'
 import { fillMissingLineEnds } from '$lib/kary/lyrics/line-ends'
 import { shiftProjectAfter } from '$lib/kary/lyrics/gap'
+import { computeAudioFeatures } from '$lib/kary/render/backgrounds/audio-features'
+import type { AudioFeaturesData, Program } from '$lib/kary/export/isa'
 import { SvelteMap } from 'svelte/reactivity'
 import { decodeMonoAudio, extractWaveform, type WaveformData } from './timeline/waveform'
 import toast from 'svelte-french-toast'
@@ -350,6 +352,15 @@ export function createPluginContext(): PluginContext | null {
 			if (anchor != null && Number.isFinite(anchor)) target.tempo.anchor = anchor
 			markDirty()
 		},
+		applyAnimationLayer(layer, replace) {
+			const target = editorState.project
+			if (!target) return
+			pushUndo('plugin')
+			const index = target.layers.findIndex((l) => l.kind === 'animation')
+			if (replace && index >= 0) target.layers[index] = layer
+			else target.layers.push(layer)
+			markDirty()
+		},
 		async readMonoAudio() {
 			const project = editorState.project
 			if (!project) return null
@@ -558,6 +569,140 @@ async function initMediaElements(): Promise<void> {
 			editorState.waveformData.set(entry.path, data)
 		})
 	}
+
+	// Compute deterministic audio features for reactive backgrounds (non-blocking)
+	ensureAudioFeatures()
+
+	// Load custom hero SVGs referenced by animation layers
+	for (const layer of editorState.project.layers) {
+		if (layer.kind !== 'animation' || !layer.svgRef || !layer.enabled) continue
+		const file = editorState.mediaFiles.get(layer.svgRef)
+		if (!file) continue
+
+		const url = URL.createObjectURL(file)
+		objectUrls.push(url)
+
+		const img = new Image()
+		img.src = url
+		await new Promise<void>((resolve) => {
+			img.addEventListener('load', () => resolve())
+			img.addEventListener('error', () => resolve())
+		})
+		editorState.imageElements.set(layer.svgRef, img)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Audio features for reactive backgrounds (cached per audio file)
+// ---------------------------------------------------------------------------
+
+const audioFeaturesCache = new Map<string, AudioFeaturesData>()
+
+function activeAudioEntry(): AudioEntry | null {
+	const project = editorState.project
+	if (!project) return null
+	return project.audio.find((a) => a.enabled) ?? project.audio[0] ?? null
+}
+
+function featuresCacheKey(entry: AudioEntry): string {
+	const file = editorState.mediaFiles.get(entry.path)
+	return `${entry.path}:${file?.size ?? 0}`
+}
+
+/**
+ * Decode the active audio and compute its feature series once. Preview and
+ * export both sample the same cache, so reactive backgrounds match exactly.
+ */
+async function ensureAudioFeatures(): Promise<void> {
+	const entry = activeAudioEntry()
+	if (!entry) return
+	const file = editorState.mediaFiles.get(entry.path)
+	if (!file) return
+
+	const key = featuresCacheKey(entry)
+	if (audioFeaturesCache.has(key)) return
+	try {
+		const { samples, sampleRate } = await decodeMonoAudio(file)
+		audioFeaturesCache.set(key, computeAudioFeatures(samples, sampleRate))
+	} catch {
+		// Undecodable audio: templates fall back to non-reactive motion.
+	}
+}
+
+/** Attach cached audio features to a compiled program's animation layers. */
+function attachAudioFeatures(program: Program): void {
+	const entry = activeAudioEntry()
+	if (!entry) return
+	const features = audioFeaturesCache.get(featuresCacheKey(entry))
+	if (!features) return
+	for (const instr of program.setup) {
+		if (instr.op === 'BG_LAYER' && instr.layer.kind === 'animation') {
+			instr.layer.features = features
+		}
+	}
+}
+
+/**
+ * Compile the preview program with reactive audio features attached (when the
+ * cache is warm). Called by the preview's reactive compile.
+ */
+export function compilePreviewProgram(fps: number): Program | null {
+	const project = editorState.project
+	if (!project) return null
+	const program = compile(project, editorState.duration, fps)
+	attachAudioFeatures(program)
+	return program
+}
+
+/**
+ * Rasterize a custom hero SVG to PNG bytes. The export worker cannot decode
+ * SVG blobs, so the main thread re-encodes them before transfer.
+ */
+async function rasterizeSvg(file: File): Promise<Blob> {
+	const url = URL.createObjectURL(file)
+	try {
+		const img = new Image()
+		img.src = url
+		await img.decode()
+		const srcW = img.naturalWidth || 512
+		const srcH = img.naturalHeight || 512
+		const maxDim = 1024
+		const scale = Math.min(1, maxDim / Math.max(srcW, srcH))
+		const canvas = document.createElement('canvas')
+		canvas.width = Math.max(1, Math.round(srcW * scale))
+		canvas.height = Math.max(1, Math.round(srcH * scale))
+		canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+		return await new Promise<Blob>((resolve, reject) =>
+			canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob failed')))),
+		)
+	} finally {
+		URL.revokeObjectURL(url)
+	}
+}
+
+/**
+ * Replace SVG buffers referenced by animation layers with rasterized PNGs so
+ * the export worker can decode them. Returns the (possibly patched) record.
+ */
+async function rasterizeAnimationSvgs(
+	mediaFiles: Record<string, ArrayBuffer>,
+): Promise<Record<string, ArrayBuffer>> {
+	const project = editorState.project
+	if (!project) return mediaFiles
+
+	for (const layer of project.layers) {
+		if (layer.kind !== 'animation' || !layer.svgRef) continue
+		const file = editorState.mediaFiles.get(layer.svgRef)
+		if (!file || !file.name.toLowerCase().endsWith('.svg')) continue
+		if (!mediaFiles[layer.svgRef]) continue
+		try {
+			const png = await rasterizeSvg(file)
+			mediaFiles[layer.svgRef] = await png.arrayBuffer()
+		} catch {
+			// Keep the original buffer; the worker may still handle it.
+		}
+	}
+	return mediaFiles
 }
 
 function cleanupMediaElements(): void {
@@ -952,6 +1097,36 @@ export async function addMediaFile(file: File): Promise<void> {
 	await initMediaElements()
 }
 
+/** Attach a custom hero SVG to an animation layer (stored in project media). */
+export async function setAnimationSvg(layerIndex: number, file: File): Promise<void> {
+	if (!editorState.projectId || !editorState.project) return
+	const layer = editorState.project.layers[layerIndex]
+	if (!layer || layer.kind !== 'animation') return
+
+	const uuid = crypto.randomUUID()
+	const ext = file.name.split('.').pop()?.toLowerCase() ?? 'svg'
+	const storedPath = `${uuid}.${ext}`
+	await addMediaToProject(editorState.projectId, storedPath, file)
+	editorState.mediaFiles.set(storedPath, file)
+
+	if (layer.svgRef) await removeFileFromOpfs(layer.svgRef)
+	layer.svgRef = storedPath
+	markDirty()
+	await initMediaElements()
+}
+
+/** Detach the custom hero SVG from an animation layer. */
+export async function removeAnimationSvg(layerIndex: number): Promise<void> {
+	const project = editorState.project
+	if (!project) return
+	const layer = project.layers[layerIndex]
+	if (!layer || layer.kind !== 'animation' || !layer.svgRef) return
+	await removeFileFromOpfs(layer.svgRef)
+	layer.svgRef = undefined
+	markDirty()
+	await initMediaElements()
+}
+
 async function removeFileFromOpfs(path: string): Promise<void> {
 	if (!editorState.projectId) return
 	editorState.mediaFiles.delete(path)
@@ -1266,14 +1441,19 @@ export async function startExport(fps: number = 30): Promise<void> {
 	exportState.error = null
 
 	try {
+		// Audio features for reactive backgrounds must exist before compiling.
+		await ensureAudioFeatures()
+
 		// Compile on the main thread (fast, not rendering)
 		const program = compile(editorState.project, editorState.duration, fps)
+		attachAudioFeatures(program)
 
 		// Gather media files as ArrayBuffers for transfer to the worker
 		const mediaFiles: Record<string, ArrayBuffer> = {}
 		for (const [path, file] of editorState.mediaFiles) {
 			mediaFiles[path] = await file.arrayBuffer()
 		}
+		await rasterizeAnimationSvgs(mediaFiles)
 
 		// Gather font data — for now we send the bundled font
 		const fontData: Record<string, ArrayBuffer | string> = {}
@@ -1368,7 +1548,10 @@ export async function startNativeExport(opts: StartNativeExportOptions): Promise
 		const { generateExportBundle } = await import('$lib/kary/export/bundle')
 		const { submitNativeRender, openNativeProgress } = await import('$lib/kary/export/nativeClient')
 
+		// Audio features for reactive backgrounds must exist before compiling.
+		await ensureAudioFeatures()
 		const program = compile(editorState.project, editorState.duration, opts.fps)
+		attachAudioFeatures(program)
 
 		// Only send media referenced by enabled layers/audio.
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -1376,6 +1559,7 @@ export async function startNativeExport(opts: StartNativeExportOptions): Promise
 		for (const layer of editorState.project.layers) {
 			if ('enabled' in layer && !layer.enabled) continue
 			if ('path' in layer && layer.path) enabledPaths.add(layer.path)
+			if (layer.kind === 'animation' && layer.svgRef) enabledPaths.add(layer.svgRef)
 		}
 		for (const entry of editorState.project.audio) {
 			if (entry.enabled) enabledPaths.add(entry.path)
@@ -1516,7 +1700,9 @@ export async function downloadExportBundle(fps: number): Promise<void> {
 	try {
 		const { generateExportBundle } = await import('$lib/kary/export/bundle')
 
+		await ensureAudioFeatures()
 		const program = compile(editorState.project, editorState.duration, fps)
+		attachAudioFeatures(program)
 
 		// Only include media files referenced by enabled layers/audio
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -1524,6 +1710,7 @@ export async function downloadExportBundle(fps: number): Promise<void> {
 		for (const layer of editorState.project.layers) {
 			if ('enabled' in layer && !layer.enabled) continue
 			if ('path' in layer && layer.path) enabledPaths.add(layer.path)
+			if (layer.kind === 'animation' && layer.svgRef) enabledPaths.add(layer.svgRef)
 		}
 		for (const entry of editorState.project.audio) {
 			if (entry.enabled) enabledPaths.add(entry.path)

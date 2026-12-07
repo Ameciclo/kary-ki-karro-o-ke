@@ -14,6 +14,7 @@
 	import { onMount, untrack } from 'svelte'
 	import {
 		appSettings,
+		compilePreviewProgram,
 		editorState,
 		layoutIssues,
 		lyricsSegments,
@@ -152,9 +153,9 @@
 	/** fps is carried in SETUP for export frame iteration; the preview renders per rAF tick. */
 	const PREVIEW_FPS = 60
 
-	const program = $derived.by(() =>
-		editorState.project ? compile(editorState.project, editorState.duration, PREVIEW_FPS) : null,
-	)
+	// Compiles through the state helper so reactive audio features (computed
+	// once per audio file) are attached — preview matches export exactly.
+	const program = $derived.by(() => compilePreviewProgram(PREVIEW_FPS))
 
 	const staticSlots = $derived.by(() => {
 		const project = editorState.project
@@ -373,6 +374,9 @@
 			} else if (layer.kind === 'image') {
 				const img = editorState.imageElements.get(layer.path)
 				if (img && img.complete) renderer.setMedia(layer.path, img)
+			} else if (layer.kind === 'animation' && layer.svgRef) {
+				const img = editorState.imageElements.get(layer.svgRef)
+				if (img && img.complete) renderer.setMedia(layer.svgRef, img)
 			}
 		}
 	}
