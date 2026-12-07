@@ -47,8 +47,9 @@ export const defaultAnimationLayer: Omit<AnimationLayer, 'seed'> = {
 	kind: 'animation',
 	enabled: true,
 	theme: 'aurora',
-	color1: '#312e81',
-	color2: '#0e7490',
+	// Ameciclo identity: teal family (#008888) as the default palette.
+	color1: '#00646e',
+	color2: '#008888',
 	speed: 1,
 	opacity: 1,
 	count: 12,

@@ -169,8 +169,8 @@ function readLayers(doc: Document): BackgroundLayer[] {
 				theme: themes.includes(themeArg as AnimationTheme)
 					? (themeArg as AnimationTheme)
 					: 'aurora',
-				color1: String(node.children?.findNodeByName('color1')?.getArgument(0) ?? '#312e81'),
-				color2: String(node.children?.findNodeByName('color2')?.getArgument(0) ?? '#0e7490'),
+				color1: String(node.children?.findNodeByName('color1')?.getArgument(0) ?? '#00646e'),
+				color2: String(node.children?.findNodeByName('color2')?.getArgument(0) ?? '#008888'),
 				speed: Number(node.children?.findNodeByName('speed')?.getArgument(0) ?? 1),
 				seed: Number(node.children?.findNodeByName('seed')?.getArgument(0) ?? 0),
 				opacity: Number(node.children?.findNodeByName('opacity')?.getArgument(0) ?? 1),
