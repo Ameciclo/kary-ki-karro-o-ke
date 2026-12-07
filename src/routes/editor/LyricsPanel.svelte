@@ -1,6 +1,7 @@
 <script lang="ts">
 	import MonacoEditor from '$lib/components/MonacoEditor.svelte'
 	import { countLineSyllables } from '$lib/kary/lyrics/syllables'
+	import { expandRepeats } from '$lib/kary/lyrics/repeats'
 	import { parseLyrics } from '$lib/kary/lyrics/parser'
 	import {
 		appSettings,
@@ -98,6 +99,33 @@
 	function handleParodyChange(value: string) {
 		updateLyricsVersion('parody', value)
 	}
+
+	// -----------------------------------------------------------------------
+	// Expand [Refrão Nx] / (Nx) shorthand into one line per occurrence
+	// -----------------------------------------------------------------------
+
+	let expandNotice = $state('')
+	let expandNoticeTimeout: ReturnType<typeof setTimeout> | null = null
+
+	function handleExpandRepeats(which: 'original' | 'parody'): void {
+		const project = editorState.project
+		if (!project) return
+
+		const current = which === 'parody' ? project.parodyLyrics : project.lyrics
+		const result = expandRepeats(current)
+		if (result.headers === 0 && result.lines === 0) {
+			expandNotice = 'Nenhuma marcação Nx encontrada (use [Refrão 2x] ou linha (2x))'
+		} else {
+			updateLyricsVersion(which, result.text)
+			expandNotice = `Expandido na ${which === 'parody' ? 'paródia' : 'original'}: ${result.headers} cabeçalho(s) e ${result.lines} linha(s) — as novas ocorrências ficam sem tempo; copie/cole a sincronia do trecho original`
+		}
+
+		if (expandNoticeTimeout != null) clearTimeout(expandNoticeTimeout)
+		expandNoticeTimeout = setTimeout(() => {
+			expandNotice = ''
+			expandNoticeTimeout = null
+		}, 8000)
+	}
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
@@ -168,6 +196,12 @@
 			</div>
 		{/if}
 
+		{#if expandNotice}
+			<div class="border-b border-zinc-800 bg-amber-950/20 px-3 py-1.5 text-[11px] text-amber-300">
+				{expandNotice}
+			</div>
+		{/if}
+
 		<div
 			class="grid min-h-0 flex-1 gap-0 border-b border-zinc-800 {showOrig && showPar
 				? 'grid-cols-2'
@@ -183,6 +217,12 @@
 						<span class="font-medium {parodyMode ? 'text-zinc-300' : 'text-zinc-200'}">
 							{parodyMode ? 'Letra original' : 'Letra'}
 						</span>
+						<button
+							class="ml-auto cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+							onclick={() => handleExpandRepeats('original')}
+							title="Expande marcações de repetição ([Refrão 2x] ou linha (2x)) em linhas separadas — uma ocorrência por vez, para sincronizar cada repetição"
+							>Expandir Nx</button
+						>
 					</div>
 					<div class="min-h-0 flex-1">
 						<MonacoEditor
@@ -203,6 +243,14 @@
 				<div class="flex min-h-0 min-w-0 flex-col">
 					<div class="flex items-center px-3 py-1.5 text-xs">
 						<span class="font-medium text-pink-300">Paródia</span>
+						<button
+							class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 {showDelta
+								? ''
+								: 'ml-auto'}"
+							onclick={() => handleExpandRepeats('parody')}
+							title="Expande marcações de repetição ([Refrão 2x] ou linha (2x)) em linhas separadas — uma ocorrência por vez, para sincronizar cada repetição"
+							>Expandir Nx</button
+						>
 						{#if showDelta}
 							<span
 								class="ml-auto text-[10px] text-amber-300/80"
