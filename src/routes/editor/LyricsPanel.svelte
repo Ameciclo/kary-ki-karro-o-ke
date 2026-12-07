@@ -9,6 +9,11 @@
 		updateLyricsVersion,
 	} from './state.svelte'
 
+	let showOriginal = $state(true)
+	let showParody = $state(true)
+	let syncScroll = $state(true)
+	let topLine = $state(1)
+
 	function lyricLines(text: string): string[] {
 		return parseLyrics(text)
 			.nodes.filter((n) => n.type === 'lyric')
@@ -50,74 +55,76 @@
 
 <div class="flex h-full min-h-0 flex-col">
 	{#if editorState.project}
-		<div class="flex items-center justify-between gap-3 border-b border-zinc-800 px-3 py-2">
-			<div class="flex items-center gap-3 text-sm">
-				<span class="text-zinc-400">Usar na prévia/exportação:</span>
+		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-3 py-2">
+			<div class="flex flex-wrap items-center gap-3 text-sm">
+				<span class="text-zinc-400">Usar na prévia/exportação/sincronia:</span>
 				<label class="flex items-center gap-1.5 text-zinc-200">
-					<input
-						type="radio"
-						name="activeLyrics"
-						checked={editorState.project.activeLyrics === 'original'}
-						onchange={() => setActiveLyrics('original')}
-					/>
+					<input type="radio" name="activeLyrics" checked={editorState.project.activeLyrics === 'original'} onchange={() => setActiveLyrics('original')} />
 					Original
 				</label>
 				<label class="flex items-center gap-1.5 text-zinc-200">
-					<input
-						type="radio"
-						name="activeLyrics"
-						checked={editorState.project.activeLyrics === 'parody'}
-						onchange={() => setActiveLyrics('parody')}
-					/>
+					<input type="radio" name="activeLyrics" checked={editorState.project.activeLyrics === 'parody'} onchange={() => setActiveLyrics('parody')} />
 					Paródia
 				</label>
-				<span class="ml-2 text-xs text-zinc-500">(sincronia compartilhada por linha/frase)</span>
+				<span class="ml-2 hidden text-xs text-zinc-500 sm:inline">(sincronia compartilhada por linha/frase)</span>
 			</div>
-			<button
-				class="rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-200 hover:bg-zinc-700"
-				onclick={copyOriginalToParody}
-				title="Copia a letra original para o campo de paródia"
-			>
-				Copiar original → paródia
-			</button>
+			<div class="flex flex-wrap items-center gap-2 text-xs">
+				<label class="flex items-center gap-1 text-zinc-300"><input type="checkbox" bind:checked={showOriginal} /> Mostrar original</label>
+				<label class="flex items-center gap-1 text-zinc-300"><input type="checkbox" bind:checked={showParody} /> Mostrar paródia</label>
+				<label class="flex items-center gap-1 text-zinc-300" title="Rola os dois editores juntos para ver as mesmas linhas lado a lado"><input type="checkbox" bind:checked={syncScroll} /> Rolagem sincronizada</label>
+				<button class="rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-200 hover:bg-zinc-700" onclick={copyOriginalToParody} title="Copia a letra original para o campo de paródia">
+					Copiar original → paródia
+				</button>
+			</div>
 		</div>
 
-		<div class="grid min-h-0 flex-1 grid-cols-2 gap-0 border-b border-zinc-800">
-			<div class="flex min-h-0 min-w-0 flex-col border-r border-zinc-800">
-				<div class="flex items-center justify-between px-3 py-1.5 text-xs">
-					<span class="font-medium text-zinc-300">Letra original</span>
-					<span class="text-zinc-500">{originalLines.length} linhas · {totalOrig} sílabas (estim.)</span>
+		<div class="grid min-h-0 flex-1 gap-0 border-b border-zinc-800 {showOriginal && showParody ? 'grid-cols-2' : 'grid-cols-1'}">
+			{#if showOriginal}
+				<div class="flex min-h-0 min-w-0 flex-col {showOriginal && showParody ? 'border-r border-zinc-800' : ''}">
+					<div class="flex items-center justify-between px-3 py-1.5 text-xs">
+						<span class="font-medium text-zinc-300">Letra original {editorState.project.activeLyrics === 'original' ? '(ativa para sincronia)' : ''}</span>
+						<span class="text-zinc-500">{originalLines.length} linhas · {totalOrig} sílabas (estim.)</span>
+					</div>
+					<div class="min-h-0 flex-1">
+						<MonacoEditor
+							value={editorState.project.lyrics}
+							onchange={handleOriginalChange}
+							lyricsLineNumbers
+							overlay={editorState.project.overlay}
+							layoutIssues={editorState.project.activeLyrics === 'original' ? layoutIssues.list : []}
+							onTopLineChange={(l) => { if (syncScroll) topLine = l }}
+							revealTopLine={syncScroll ? topLine : undefined}
+						/>
+					</div>
 				</div>
-				<div class="min-h-0 flex-1">
-					<MonacoEditor
-						value={editorState.project.lyrics}
-						onchange={handleOriginalChange}
-						lyricsLineNumbers
-						overlay={editorState.project.overlay}
-						layoutIssues={editorState.project.activeLyrics === 'original' ? layoutIssues.list : []}
-					/>
+			{/if}
+			{#if showParody}
+				<div class="flex min-h-0 min-w-0 flex-col">
+					<div class="flex items-center justify-between px-3 py-1.5 text-xs">
+						<span class="font-medium text-pink-300">Paródia {editorState.project.activeLyrics === 'parody' ? '(ativa para sincronia)' : ''}</span>
+						<span class="text-zinc-500">{parodyLines.length} linhas · {totalParody} sílabas (estim.)</span>
+					</div>
+					<div class="min-h-0 flex-1">
+						<MonacoEditor
+							value={editorState.project.parodyLyrics}
+							onchange={handleParodyChange}
+							lyricsLineNumbers
+							overlay={editorState.project.overlay}
+							layoutIssues={editorState.project.activeLyrics === 'parody' ? layoutIssues.list : []}
+							onTopLineChange={(l) => { if (syncScroll) topLine = l }}
+							revealTopLine={syncScroll ? topLine : undefined}
+						/>
+					</div>
 				</div>
-			</div>
-			<div class="flex min-h-0 min-w-0 flex-col">
-				<div class="flex items-center justify-between px-3 py-1.5 text-xs">
-					<span class="font-medium text-pink-300">Paródia</span>
-					<span class="text-zinc-500">{parodyLines.length} linhas · {totalParody} sílabas (estim.)</span>
-				</div>
-				<div class="min-h-0 flex-1">
-					<MonacoEditor
-						value={editorState.project.parodyLyrics}
-						onchange={handleParodyChange}
-						lyricsLineNumbers
-						overlay={editorState.project.overlay}
-						layoutIssues={editorState.project.activeLyrics === 'parody' ? layoutIssues.list : []}
-					/>
-				</div>
-			</div>
+			{/if}
+			{#if !showOriginal && !showParody}
+				<div class="flex items-center justify-center p-8 text-sm text-zinc-500">Marque "Mostrar original" ou "Mostrar paródia" para editar.</div>
+			{/if}
 		</div>
 
 		<div class="max-h-44 overflow-auto">
-			<div class="sticky top-0 flex items-center justify-between bg-zinc-950 px-3 py-1.5 text-xs text-zinc-400">
-				<span>Diagnóstico por linha (estimativa textual de sílabas — não é tempo/sincronia)</span>
+			<div class="sticky top-0 flex items-center justify-between gap-3 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-400">
+				<span title="Heurística local (pt-BR): conta grupos de vogais por palavra, com ajuste simples de ditongo/hiato (ex.: vogais fortes separadas, í/ú acentuado forma hiato). É só estimativa textual para ajudar no encaixe — não mede áudio nem define timing.">Diagnóstico por linha (estimativa textual de sílabas, pt-BR) — não é tempo/sincronia</span>
 				<span class:!text-amber-300={originalLines.length !== parodyLines.length}>
 					{originalLines.length === parodyLines.length ? 'Mesma quantidade de linhas' : `Linhas: original ${originalLines.length} / paródia ${parodyLines.length}`}
 				</span>

@@ -20,9 +20,13 @@
 		overlay?: { lines: number; batch: number }
 		/** Layout issues from the renderer, pushed as Monaco diagnostics. */
 		layoutIssues?: LayoutIssue[]
+		/** Called when the visible top line changes (for scroll sync). */
+		onTopLineChange?: (line: number) => void
+		/** When set, reveal this line at top (for scroll sync). */
+		revealTopLine?: number
 	}
 
-	let { value, onchange, lyricsLineNumbers = false, overlay, layoutIssues }: Props = $props()
+	let { value, onchange, lyricsLineNumbers = false, overlay, layoutIssues, onTopLineChange, revealTopLine }: Props = $props()
 
 	let container: HTMLDivElement
 	let editor: monaco.editor.IStandaloneCodeEditor | undefined
@@ -106,6 +110,13 @@
 		const model = editor.getModel()
 		if (model) updateDiagnostics(model)
 
+		// Scroll sync (top visible line)
+		editor.onDidScrollChange((e) => {
+			if (!e.scrollTopChanged) return
+			const top = editor!.getVisibleRanges()[0]?.startLineNumber
+			if (top && onTopLineChange) onTopLineChange(top)
+		})
+
 		// Content change listener
 		editor.onDidChangeModelContent(() => {
 			if (ignoreNextChange) {
@@ -148,6 +159,17 @@
 		const model = editor?.getModel()
 		if (!model) return
 		updateLayoutDiagnostics(model, issues)
+	})
+
+	// Scroll sync: reveal requested top line
+	let lastRevealed = -1
+	$effect(() => {
+		const line = revealTopLine
+		if (!editor || !line || line === lastRevealed) return
+		lastRevealed = line
+		const current = editor.getVisibleRanges()[0]?.startLineNumber
+		if (current === line) return
+		editor.setScrollTop(editor.getTopForLineNumber(line))
 	})
 </script>
 

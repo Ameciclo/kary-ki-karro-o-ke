@@ -131,6 +131,7 @@ export function updateLyrics(newText: string): void {
 	if (!project) return
 	const current = project.activeLyrics === 'parody' ? project.parodyLyrics : project.lyrics
 	if (current === newText) return
+	pushUndo('typing')
 
 	const oldNodes = parseLyrics(current).nodes
 	const newNodes = parseLyrics(newText).nodes
@@ -152,6 +153,7 @@ export function updateLyrics(newText: string): void {
 export function setActiveLyrics(which: 'original' | 'parody'): void {
 	const project = editorState.project
 	if (!project || project.activeLyrics === which) return
+	pushUndo()
 	project.activeLyrics = which
 	markDirty()
 }
@@ -162,6 +164,7 @@ export function updateLyricsVersion(which: 'original' | 'parody', newText: strin
 	if (!project) return
 	const current = which === 'parody' ? project.parodyLyrics : project.lyrics
 	if (current === newText) return
+	pushUndo('typing')
 	// Only remap timings when editing the active (timed) version.
 	if (project.activeLyrics === which) {
 		const oldNodes = parseLyrics(current).nodes
@@ -522,7 +525,56 @@ export function setPlaybackRate(rate: number): void {
 let saveTimeout: ReturnType<typeof setTimeout> | null = null
 const SAVE_DELAY = 1500 // ms
 
-export function markDirty(): void {
+// ---------------------------------------------------------------------------
+// Undo / Redo (project snapshot history)
+// ---------------------------------------------------------------------------
+
+const undoStack: string[] = []
+const redoStack: string[] = []
+let lastUndoPush = 0
+const UNDO_LIMIT = 120
+
+export function pushUndo(coalesceKey?: string): void {
+	const p = editorState.project
+	if (!p) return
+	const now = Date.now()
+	// Coalesce rapid typing bursts into a single undo step.
+	if (coalesceKey === 'typing' && now - lastUndoPush < 800 && undoStack.length > 0) {
+		lastUndoPush = now
+		return
+	}
+	undoStack.push(JSON.stringify(p))
+	if (undoStack.length > UNDO_LIMIT) undoStack.shift()
+	redoStack.length = 0
+	lastUndoPush = now
+}
+
+export function canUndo(): boolean { return undoStack.length > 0 }
+export function canRedo(): boolean { return redoStack.length > 0 }
+
+export function undo(): void {
+	const p = editorState.project
+	if (!p || undoStack.length === 0) return
+	redoStack.push(JSON.stringify(p))
+	const prev = undoStack.pop()!
+	editorState.project = JSON.parse(prev)
+	editorState.dirty = true
+	scheduleSave()
+}
+
+export function redo(): void {
+	const p = editorState.project
+	if (!p || redoStack.length === 0) return
+	undoStack.push(JSON.stringify(p))
+	const next = redoStack.pop()!
+	editorState.project = JSON.parse(next)
+	editorState.dirty = true
+	scheduleSave()
+}
+
+export function markDirty(pushHistory: boolean | Event = false, coalesceKey?: string): void {
+	const push = pushHistory === true
+	if (push) pushUndo(coalesceKey)
 	editorState.dirty = true
 	scheduleSave()
 }

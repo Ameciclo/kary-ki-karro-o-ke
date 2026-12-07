@@ -726,10 +726,17 @@
 							<MusicNotesIcon class="size-5 shrink-0 text-zinc-400" weight="bold" />
 
 							<div class="min-w-0 flex-1">
-								<p class="truncate text-sm text-zinc-200">{entry.name || entry.path}</p>
-								{#if size != null}
-									<p class="text-xs text-zinc-500">{formatBytes(size)}</p>
-								{/if}
+								<input
+									type="text"
+									class="w-full truncate rounded bg-transparent px-1 py-0.5 text-sm text-zinc-200 outline-none hover:bg-zinc-700/60 focus:bg-zinc-700 focus:ring-1 focus:ring-zinc-500"
+									value={entry.name || ''}
+									placeholder={entry.path}
+									oninput={(e) => {
+										entry.name = e.currentTarget.value
+										markDirty(true)
+									}}
+								/>
+								<p class="truncate px-1 text-xs text-zinc-500" title={entry.path}>{entry.path}{#if size != null} · {formatBytes(size)}{/if}</p>
 							</div>
 
 							<div class="flex shrink-0 items-center gap-1">

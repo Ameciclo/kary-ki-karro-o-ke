@@ -14,8 +14,10 @@
 		downloadKaryArchive,
 		editorState,
 		flushSave,
+		redo,
 		saveAppSettings,
 		togglePlayback,
+		undo,
 	} from './state.svelte'
 	import LyricsPanel from './LyricsPanel.svelte'
 	import MediaPanel from './MediaPanel.svelte'
@@ -69,6 +71,21 @@
 				event.preventDefault()
 				void handleManualSave()
 				return
+			}
+
+			// Undo/Redo (let Monaco handle its own text undo when focused)
+			if ((event.ctrlKey || event.metaKey) && !event.altKey && !isTextInputFocused()) {
+				const k = event.key.toLowerCase()
+				if (k === 'z' && !event.shiftKey) {
+					event.preventDefault()
+					undo()
+					return
+				}
+				if (k === 'y' || (k === 'z' && event.shiftKey)) {
+					event.preventDefault()
+					redo()
+					return
+				}
 			}
 
 			// Spacebar to toggle playback (only when not typing and no modal dialog open)
