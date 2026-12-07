@@ -26,6 +26,7 @@ export { fitCountdownGrid } from '$lib/kary/countdown'
 import { prepareLines, type Segment } from '$lib/kary/lyrics/layout'
 import { createTombstone, reconcile } from '$lib/kary/lyrics/reconcile'
 import { fillMissingLineEnds } from '$lib/kary/lyrics/line-ends'
+import { shiftProjectAfter } from '$lib/kary/lyrics/gap'
 import { SvelteMap } from 'svelte/reactivity'
 import { decodeMonoAudio, extractWaveform, type WaveformData } from './timeline/waveform'
 import toast from 'svelte-french-toast'
@@ -248,6 +249,23 @@ export function fillLineEnds(): number {
 	project.timing = timings
 	markDirty()
 	return filled
+}
+
+/**
+ * Open (positive) or close (negative) a gap at a point in the timeline:
+ * every timed thing starting at/after it shifts rigidly. One undo entry.
+ */
+export function insertTimingGap(
+	atSeconds: number,
+	seconds: number,
+): ReturnType<typeof shiftProjectAfter> | null {
+	const project = editorState.project
+	if (!project || !Number.isFinite(seconds) || seconds === 0) return null
+
+	pushUndo()
+	const result = shiftProjectAfter(project, atSeconds, seconds)
+	markDirty()
+	return result
 }
 
 /** Edit a specific lyrics version (used by side-by-side editor). */
