@@ -11,6 +11,8 @@ export type AppLanguage = 'pt' | 'en'
 export interface AppSettings {
 	/** UI language (default: pt-BR). */
 	language: AppLanguage
+	/** Whether the editor exposes the second (parody) lyrics version and its tools. */
+	parodyMode: boolean
 	/** Audio offset in milliseconds (positive = audio behind video). */
 	audioOffsetMs: number
 	/** Left panel width in pixels. */
@@ -35,6 +37,7 @@ export interface AppSettings {
 
 const defaults: AppSettings = {
 	language: 'pt',
+	parodyMode: false,
 	audioOffsetMs: 0,
 	leftPanelWidth: 480,
 	timelineHeight: 192,

@@ -1,7 +1,50 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte'
 	import type { LineTiming } from '$lib/kary/kary'
 	import type { LyricLineNode, SectionNode } from '$lib/kary/lyrics/ast'
-	import { editorState, markDirty, parsedLyrics, pushUndo, seekTo, setActiveLyrics, setTimingClipboard, timingClipboard, timingUi } from './state.svelte'
+	import {
+		appSettings,
+		editorState,
+		fillLineEnds,
+		markDirty,
+		parsedLyrics,
+		pushUndo,
+		seekTo,
+		setTimingClipboard,
+		timingClipboard,
+		timingUi,
+	} from './state.svelte'
+
+	const parodyActive = $derived(
+		appSettings.parodyMode && editorState.project?.activeLyrics === 'parody',
+	)
+	const accent = $derived(
+		parodyActive
+			? {
+					active: 'bg-pink-700 text-white',
+					range: 'bg-pink-950/40 text-zinc-200 ring-1 ring-pink-700/60 ring-inset',
+					selected: 'bg-zinc-800/50 text-zinc-200 ring-2 ring-pink-400 ring-inset',
+					lineNum: 'text-pink-200',
+					startInput: 'text-pink-100',
+					endInput: 'text-pink-200',
+					wordActive: 'text-pink-100',
+					clock: 'text-pink-300',
+					panel: 'bg-pink-950/10',
+					border: 'border-pink-900/50',
+				}
+			: {
+					active: 'bg-sky-600 text-white',
+					range: 'bg-sky-950/40 text-zinc-200 ring-1 ring-sky-700/60 ring-inset',
+					selected: 'bg-zinc-800/50 text-zinc-200 ring-2 ring-sky-400 ring-inset',
+					lineNum: 'text-sky-200',
+					startInput: 'text-sky-100',
+					endInput: 'text-sky-200',
+					wordActive: 'text-sky-100',
+					clock: 'text-sky-400',
+					panel: '',
+					border: 'border-zinc-700',
+				},
+	)
 
 	// -----------------------------------------------------------------------
 	// Derived: extract lyric lines + section headers from AST
@@ -104,10 +147,16 @@
 	}
 
 	function selectedRange(): { start: number; end: number } | null {
-		const a = rangeAnchorIdx != null ? lyricRows.findIndex(r => r.lyricIndex === rangeAnchorIdx) : selectedLyricPosition()
-		const b = rangeEndIdx != null ? lyricRows.findIndex(r => r.lyricIndex === rangeEndIdx) : selectedLyricPosition()
+		const a =
+			rangeAnchorIdx != null
+				? lyricRows.findIndex((r) => r.lyricIndex === rangeAnchorIdx)
+				: selectedLyricPosition()
+		const b =
+			rangeEndIdx != null
+				? lyricRows.findIndex((r) => r.lyricIndex === rangeEndIdx)
+				: selectedLyricPosition()
 		if (a < 0 || b < 0) return null
-		return { start: Math.min(a,b), end: Math.max(a,b) }
+		return { start: Math.min(a, b), end: Math.max(a, b) }
 	}
 
 	function copySegmentFromSelection(): void {
@@ -121,7 +170,10 @@
 			items.push({
 				offset: (lt?.start ?? anchor) - anchor,
 				duration: lt?.duration,
-				wordTimings: (lt?.wordTimings ?? []).map((w) => ({ offset: w.offset, duration: w.duration })),
+				wordTimings: (lt?.wordTimings ?? []).map((w) => ({
+					offset: w.offset,
+					duration: w.duration,
+				})),
 			})
 		}
 		setTimingClipboard({ anchor, items, sourceLabel: `${r.end - r.start + 1} linha(s)` })
@@ -528,6 +580,30 @@
 	}
 
 	// -----------------------------------------------------------------------
+	// Auto-fill line ends
+	// -----------------------------------------------------------------------
+
+	let fillNotice = $state('')
+	let fillNoticeTimeout: ReturnType<typeof setTimeout> | null = null
+
+	onDestroy(() => {
+		if (fillNoticeTimeout != null) clearTimeout(fillNoticeTimeout)
+	})
+
+	function handleFillEnds(): void {
+		const filled = fillLineEnds()
+		fillNotice =
+			filled > 0
+				? `${filled} fim${filled === 1 ? '' : 's'} preenchido${filled === 1 ? '' : 's'}`
+				: 'Nenhum fim para preencher'
+		if (fillNoticeTimeout != null) clearTimeout(fillNoticeTimeout)
+		fillNoticeTimeout = setTimeout(() => {
+			fillNotice = ''
+			fillNoticeTimeout = null
+		}, 4000)
+	}
+
+	// -----------------------------------------------------------------------
 	// Clear-all confirmation state
 	// -----------------------------------------------------------------------
 
@@ -576,58 +652,122 @@
 	})
 </script>
 
-<div class="flex h-full flex-col">
-	<div class="shrink-0 border-b border-zinc-700 px-4 py-3">
-		<div class="flex flex-wrap items-baseline justify-between gap-2">
+<div class="flex h-full flex-col {accent.panel}">
+	<div class="shrink-0 border-b {accent.border} px-4 py-3">
+		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div class="flex flex-wrap items-center gap-3">
-				<h2 class="text-lg font-semibold text-zinc-50">Sincronia</h2>
-				<div class="flex items-center gap-2 text-xs">
-					<span class="text-zinc-500">Letra ativa:</span>
-					<button class="rounded px-2 py-1 {editorState.project?.activeLyrics==='original' ? 'bg-zinc-700 text-white' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'}" onclick={() => setActiveLyrics('original')}>Original</button>
-					<button class="rounded px-2 py-1 {editorState.project?.activeLyrics==='parody' ? 'bg-pink-900/50 text-pink-200' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'}" onclick={() => setActiveLyrics('parody')}>Paródia</button>
-				</div>
-				<span class="inline-flex items-center gap-1 rounded-full bg-emerald-950 px-2 py-0.5 text-[11px] font-medium text-emerald-400 ring-1 ring-emerald-800">
+				<span class="font-mono text-sm text-zinc-400 tabular-nums" title="Tempo atual"
+					>{formatTime(editorState.currentTime)}</span
+				>
+				<span
+					class="inline-flex items-center gap-1 rounded-full bg-emerald-950 px-2 py-0.5 text-[11px] font-medium text-emerald-400 ring-1 ring-emerald-800"
+				>
 					<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400"></span>
 					capturando teclas
 				</span>
 			</div>
 			{#if editorState.project}
-				<div class="flex flex-wrap items-center gap-3">
-					<span class="font-mono text-sm tabular-nums text-zinc-400" title="Tempo atual">{formatTime(editorState.currentTime)}</span>
-					<button class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200" onclick={copySegmentFromSelection} title="Copia os tempos do bloco a partir da linha selecionada (útil para refrões)">Copiar sincronia</button>
-					<button class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40" disabled={!timingClipboard.value} onclick={() => pasteSegmentAtSelection(false)} title="Cola na linha selecionada usando o tempo dela como âncora">Colar na linha</button>
-					<button class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40" disabled={!timingClipboard.value} onclick={() => pasteSegmentAtSelection(true)} title="Cola na linha selecionada começando no tempo atual do player (desloca para onde você está na música)">Colar no tempo atual</button>
+				<div class="flex flex-wrap items-center gap-2">
+					<button
+						class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+						onclick={copySegmentFromSelection}
+						title="Copia os tempos do bloco a partir da linha selecionada (útil para refrões)"
+						>Copiar sincronia</button
+					>
+					<button
+						class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
+						disabled={!timingClipboard.value}
+						onclick={() => pasteSegmentAtSelection(false)}
+						title="Cola na linha selecionada usando o tempo dela como âncora">Colar na linha</button
+					>
+					<button
+						class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
+						disabled={!timingClipboard.value}
+						onclick={() => pasteSegmentAtSelection(true)}
+						title="Cola na linha selecionada começando no tempo atual do player (desloca para onde você está na música)"
+						>Colar no tempo atual</button
+					>
+					<button
+						class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
+						disabled={editorState.project.timing.length === 0}
+						onclick={handleFillEnds}
+						title="Dá um fim explícito a cada linha sem fim, usando o início da próxima linha (ou o fim da mídia)"
+						>Preencher fins</button
+					>
+					{#if fillNotice}
+						<span class="text-[11px] {accent.clock}">{fillNotice}</span>
+					{/if}
 					{#if timingClipboard.value}
-						<span class="text-[11px] text-zinc-500">copiado: {timingClipboard.value.sourceLabel}</span>
+						<span class="text-[11px] text-zinc-500"
+							>copiado: {timingClipboard.value.sourceLabel}</span
+						>
 					{/if}
 					{#if editorState.project.timing.length > 0}
 						<button
-							class="cursor-pointer text-xs tabular-nums transition-colors {clearAllConfirm ? 'font-medium text-red-400 hover:text-red-300' : 'text-zinc-500 hover:text-zinc-300'}"
+							class="cursor-pointer text-xs tabular-nums transition-colors {clearAllConfirm
+								? 'font-medium text-red-400 hover:text-red-300'
+								: 'text-zinc-500 hover:text-zinc-300'}"
 							onclick={requestClearAll}
-							onblur={() => { if (clearAllTimeout != null) clearTimeout(clearAllTimeout); clearAllConfirm = false; clearAllTimeout = null }}
+							onblur={() => {
+								if (clearAllTimeout != null) clearTimeout(clearAllTimeout)
+								clearAllConfirm = false
+								clearAllTimeout = null
+							}}
 						>
 							{clearAllConfirm ? 'confirmar limpar tudo?' : 'limpar tudo'}
 						</button>
 					{/if}
-					<span class="text-xs text-zinc-500 tabular-nums">{editorState.project.timing.length} linha{editorState.project.timing.length !== 1 ? 's' : ''} sincronizada{editorState.project.timing.length !== 1 ? 's' : ''}</span>
+					<span class="text-xs text-zinc-500 tabular-nums"
+						>{editorState.project.timing.length} linha{editorState.project.timing.length !== 1
+							? 's'
+							: ''} sincronizada{editorState.project.timing.length !== 1 ? 's' : ''}</span
+					>
 				</div>
 			{/if}
 		</div>
 		<div class="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-zinc-500">
-			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">X</kbd> início da linha</span>
-			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">C</kbd> fim da linha</span>
-			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">,</kbd> início palavra</span>
-			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">.</kbd> fim palavra</span>
-			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">Ctrl+clique</kbd> ir ao ponto na música</span>
-			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">Shift+clique</kbd> selecionar trecho (início → fim)</span>
-			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">clique no tempo</kbd> editar manualmente</span>
-			<span><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">Del</kbd> limpar linha</span>
+			<span
+				><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">X</kbd> início da
+				linha</span
+			>
+			<span
+				><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">C</kbd> fim da linha</span
+			>
+			<span
+				><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">,</kbd> início palavra</span
+			>
+			<span
+				><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">.</kbd> fim palavra</span
+			>
+			<span
+				><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">Ctrl+clique</kbd
+				> ir ao ponto na música</span
+			>
+			<span
+				><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400"
+					>Shift+clique</kbd
+				> selecionar trecho (início → fim)</span
+			>
+			<span
+				><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400"
+					>clique no tempo</kbd
+				> editar manualmente</span
+			>
+			<span
+				><kbd class="mr-0.5 rounded bg-zinc-800 px-1 py-px font-mono text-zinc-400">Del</kbd> limpar linha</span
+			>
 		</div>
 		{#if selectedRange()}
 			{@const r = selectedRange()!}
-			<div class="mt-2 text-[11px] text-sky-300">Trecho selecionado: linhas {r.start + 1}–{r.end + 1} ({r.end - r.start + 1} linha(s)). Clique em “Copiar sincronia”, depois selecione a linha de destino e clique em “Colar sincronia (deslocar)”.</div>
+			<div class="mt-2 text-[11px] {accent.clock}">
+				Trecho selecionado: linhas {r.start + 1}–{r.end + 1} ({r.end - r.start + 1} linha(s)). Clique
+				em “Copiar sincronia”, depois selecione a linha de destino e clique em “Colar sincronia (deslocar)”.
+			</div>
 		{:else}
-			<div class="mt-2 text-[11px] text-zinc-500">Para copiar sincronia de refrão: clique na 1ª linha, Shift+clique na última, depois “Copiar sincronia”.</div>
+			<div class="mt-2 text-[11px] text-zinc-500">
+				Para copiar sincronia de refrão: clique na 1ª linha, Shift+clique na última, depois “Copiar
+				sincronia”.
+			</div>
 		{/if}
 	</div>
 
@@ -649,23 +789,28 @@
 					{@const lt = getLineTiming(row.lyricIndex)}
 					{@const showWords = isActive || isSelected}
 					{@const isPlaying = isLinePlaybackActive(lt)}
-				{@const inRange = (() => { const r = selectedRange(); if (!r) return false; const pos = lyricRows.findIndex(x=>x.lyricIndex===row.lyricIndex); return pos >= r.start && pos <= r.end })()}
+					{@const inRange = (() => {
+						const r = selectedRange()
+						if (!r) return false
+						const pos = lyricRows.findIndex((x) => x.lyricIndex === row.lyricIndex)
+						return pos >= r.start && pos <= r.end
+					})()}
 
 					<!-- svelte-ignore a11y_click_events_have_key_events -->
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div
-						class="group relative my-0.5 flex cursor-pointer items-start gap-2 rounded px-2 py-1.5 transition-colors
+						class="group relative my-0.5 flex cursor-pointer items-center gap-2 rounded px-2 py-1 transition-colors
 							{isActive
-							? 'bg-sky-600 text-white'
+							? accent.active
 							: inRange
-								? 'bg-sky-950/40 text-zinc-200 ring-1 ring-sky-700/60 ring-inset'
-							: isSelected
-								? 'bg-zinc-800/50 text-zinc-200 ring-2 ring-sky-400 ring-inset'
-								: isPlaying
-									? 'bg-emerald-900/40 text-emerald-200'
-									: lt
-										? 'text-zinc-200 hover:bg-zinc-800'
-										: 'text-zinc-500 hover:bg-zinc-800'}"
+								? accent.range
+								: isSelected
+									? accent.selected
+									: isPlaying
+										? 'bg-emerald-900/40 text-emerald-200'
+										: lt
+											? 'text-zinc-200 hover:bg-zinc-800'
+											: 'text-zinc-500 hover:bg-zinc-800'}"
 						use:registerLineEl={row.lyricIndex}
 						onclick={(e: MouseEvent) => {
 							selectedLineIdx = row.lyricIndex
@@ -683,7 +828,7 @@
 						<!-- Line number -->
 						<span
 							class="w-6 shrink-0 text-right font-mono text-xs leading-6
-								{isActive ? 'text-sky-200' : isPlaying ? 'text-emerald-400' : 'text-zinc-600'}"
+								{isActive ? accent.lineNum : isPlaying ? 'text-emerald-400' : 'text-zinc-600'}"
 						>
 							{row.lyricIndex}
 						</span>
@@ -712,7 +857,7 @@
 											{#if wt}
 												<span
 													class="text-center font-mono leading-tight
-														{isActive ? 'text-[6px] text-sky-100' : 'text-[9px] text-zinc-500'}"
+														{isActive ? `text-[6px] ${accent.wordActive}` : 'text-[9px] text-zinc-500'}"
 												>
 													{formatOffset(wt.offset)}{#if wt.duration != null}<span
 															class="text-zinc-600">/{wt.duration.toFixed(2)}</span
@@ -763,36 +908,51 @@
 							{/each}
 						</div>
 
-						<!-- Timing info / current time -->
-						<div class="flex shrink-0 flex-col items-end">
+						<!-- Timing controls (single horizontal line) -->
+						<div class="flex shrink-0 items-center gap-1.5 font-mono text-xs">
 							{#if lt}
-								<input
-									type="number" step="0.001" min="0"
-									class="w-24 rounded bg-transparent px-1 text-right font-mono text-xs leading-6 outline-none hover:bg-zinc-700/60 focus:bg-zinc-900 {isActive ? 'text-sky-100' : 'text-zinc-400'}"
-									value={lt.start.toFixed(3)}
-									onclick={(e) => e.stopPropagation()}
-									onchange={(e) => setLineStart(row.lyricIndex, Number(e.currentTarget.value))}
-									title="Início (s) — clique para editar"
-								/>
+								<label class="flex items-center gap-1" title="Início (s) — clique para editar">
+									<span class="text-[10px] text-zinc-600">início</span>
+									<input
+										type="number"
+										step="0.001"
+										min="0"
+										class="w-[4.5rem] rounded bg-transparent px-1 text-right text-xs leading-6 outline-none hover:bg-zinc-700/60 focus:bg-zinc-900 {isActive
+											? accent.startInput
+											: 'text-zinc-400'}"
+										value={lt.start.toFixed(3)}
+										onclick={(e) => e.stopPropagation()}
+										onchange={(e) => setLineStart(row.lyricIndex, Number(e.currentTarget.value))}
+									/>
+								</label>
 								{#if lt.duration != null}
-									<div class="flex items-center gap-1 text-[10px] text-zinc-500">
-										<span>fim</span>
+									<label class="flex items-center gap-1" title="Fim (s) — clique para editar">
+										<span class="text-[10px] text-zinc-600">fim</span>
 										<input
-											type="number" step="0.001" min="0"
-											class="w-20 rounded bg-transparent px-1 text-right font-mono text-[10px] outline-none hover:bg-zinc-700/60 focus:bg-zinc-900 {isActive ? 'text-sky-200' : 'text-zinc-500'}"
+											type="number"
+											step="0.001"
+											min="0"
+											class="w-[4.5rem] rounded bg-transparent px-1 text-right text-xs leading-6 outline-none hover:bg-zinc-700/60 focus:bg-zinc-900 {isActive
+												? accent.endInput
+												: 'text-zinc-400'}"
 											value={(lt.start + lt.duration).toFixed(3)}
 											onclick={(e) => e.stopPropagation()}
 											onchange={(e) => setLineEnd(row.lyricIndex, Number(e.currentTarget.value))}
-											title="Fim (s) — clique para editar"
 										/>
-									</div>
+									</label>
 								{:else}
-									<span class="font-mono text-[10px] text-zinc-600">sem fim</span>
+									<span class="rounded px-1 text-[10px] text-zinc-600">sem fim</span>
 								{/if}
-								<button class="mt-0.5 text-[10px] text-zinc-600 hover:text-zinc-300" onclick={(e) => { e.stopPropagation(); jumpToLine(row.lyricIndex) }} title="Ir para este ponto na música">ir ▶</button>
-							{/if}
-							{#if isSelected && !isActive}
-								<span class="font-mono text-xs leading-6 text-sky-400">
+								<button
+									class="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-zinc-400 hover:bg-zinc-700/60 hover:text-zinc-100"
+									onclick={(e) => {
+										e.stopPropagation()
+										jumpToLine(row.lyricIndex)
+									}}
+									title="Ir para este ponto na música">ir ▶</button
+								>
+							{:else if isSelected && !isActive}
+								<span class="font-mono text-xs leading-6 {accent.clock}">
 									{formatTime(editorState.currentTime)}
 								</span>
 							{/if}

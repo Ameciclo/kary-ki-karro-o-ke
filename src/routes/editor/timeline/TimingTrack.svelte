@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { LineTiming } from '$lib/kary/kary'
 	import {
+		appSettings,
 		editorState,
 		markDirty,
 		parsedLyrics,
@@ -9,6 +10,28 @@
 	} from '../state.svelte'
 	import { prepareInterludes, resolveInterludeWindow } from '$lib/kary/lyrics/layout'
 	import { startDrag } from './drag'
+
+	const palette = $derived(
+		appSettings.parodyMode && editorState.project?.activeLyrics === 'parody'
+			? {
+					glow: '236, 72, 153',
+					lineBorder: 'border-pink-500/50',
+					lineWeakBg: 'bg-pink-600/20',
+					lineStrongBg: 'bg-pink-600/40',
+					handle: 'bg-pink-400/30',
+					handleHover: 'hover:bg-pink-400/60',
+					label: 'text-pink-200/80',
+				}
+			: {
+					glow: '56, 189, 248',
+					lineBorder: 'border-sky-500/50',
+					lineWeakBg: 'bg-sky-600/20',
+					lineStrongBg: 'bg-sky-600/40',
+					handle: 'bg-sky-400/30',
+					handleHover: 'hover:bg-sky-400/60',
+					label: 'text-sky-200/80',
+				},
+	)
 
 	let {
 		pixelsPerSecond,
@@ -529,9 +552,9 @@
 					left: {Math.max(0, predrawX)}px;
 					width: {predrawWidth - Math.max(0, -predrawX)}px;
 					background: linear-gradient(to right,
-						rgba(56, 189, 248, 0),
-						rgba(56, 189, 248, 0.15) {F > 0 && P > 0 ? `${Math.min((F / P) * 100, 100)}%` : '0%'},
-						rgba(56, 189, 248, 0.15));
+						rgba({palette.glow}, 0),
+						rgba({palette.glow}, 0.15) {F > 0 && P > 0 ? `${Math.min((F / P) * 100, 100)}%` : '0%'},
+						rgba({palette.glow}, 0.15));
 				"
 			></div>
 		{/if}
@@ -544,9 +567,9 @@
 					left: {box.x + box.width}px;
 					width: {postdrawWidth}px;
 					background: linear-gradient(to right,
-						rgba(56, 189, 248, 0.15),
-						rgba(56, 189, 248, 0.15) {Q > 0 && F > 0 ? `${Math.max(0, ((Q - F) / Q) * 100)}%` : '100%'},
-						rgba(56, 189, 248, 0));
+						rgba({palette.glow}, 0.15),
+						rgba({palette.glow}, 0.15) {Q > 0 && F > 0 ? `${Math.max(0, ((Q - F) / Q) * 100)}%` : '100%'},
+						rgba({palette.glow}, 0));
 				"
 			></div>
 		{/if}
@@ -558,7 +581,7 @@
 				style="
 					left: {(box.end + Q) * pixelsPerSecond}px;
 					width: {fadeOutWidth}px;
-					background: linear-gradient(to right, rgba(56, 189, 248, 0.1), rgba(56, 189, 248, 0));
+					background: linear-gradient(to right, rgba({palette.glow}, 0.1), rgba({palette.glow}, 0));
 				"
 			></div>
 		{/if}
@@ -567,9 +590,9 @@
 		{@const hasWords = box.timing.wordTimings.length > 0}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
-			class="group absolute top-1 flex h-14 items-stretch rounded-sm border border-sky-500/50 {hasWords
-				? 'bg-sky-600/20'
-				: 'bg-sky-600/40'}"
+			class="group absolute top-1 flex h-14 items-stretch rounded-sm border {palette.lineBorder} {hasWords
+				? palette.lineWeakBg
+				: palette.lineStrongBg}"
 			style="left: {box.x}px; width: {box.width}px;"
 			data-interactive
 		>
@@ -577,7 +600,7 @@
 				<!-- Left resize handle -->
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<div
-					class="w-1.5 shrink-0 cursor-ew-resize rounded-l-sm bg-sky-400/30 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-sky-400/60"
+					class="w-1.5 shrink-0 cursor-ew-resize rounded-l-sm {palette.handle} opacity-0 transition-opacity group-hover:opacity-100 {palette.handleHover}"
 					onmousedown={(e) => handleLineResizeLeft(e, box.timing)}
 				></div>
 			{/if}
@@ -591,7 +614,7 @@
 				onmousedown={hasWords ? undefined : (e) => handleLineMove(e, box.timing)}
 			>
 				<!-- Line text label -->
-				<div class="pointer-events-none truncate px-1 text-[10px] leading-4 text-sky-200/80">
+				<div class="pointer-events-none truncate px-1 text-[10px] leading-4 {palette.label}">
 					{box.text}
 				</div>
 
@@ -644,7 +667,7 @@
 				<!-- Right resize handle -->
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<div
-					class="w-1.5 shrink-0 cursor-ew-resize rounded-r-sm bg-sky-400/30 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-sky-400/60"
+					class="w-1.5 shrink-0 cursor-ew-resize rounded-r-sm {palette.handle} opacity-0 transition-opacity group-hover:opacity-100 {palette.handleHover}"
 					onmousedown={(e) => handleLineResizeRight(e, box.timing)}
 				></div>
 			{/if}

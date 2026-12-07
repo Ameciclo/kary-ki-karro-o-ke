@@ -73,17 +73,17 @@ O diagrama é conceitual: o orquestrador deve pular etapas desnecessárias e res
 
 O README do Kary documenta edição por linha e palavra, comandos de estrutura de letra, diagnósticos, timeline, calibração de áudio, estilo, prévia, armazenamento OPFS, projeto `.kary` compactado, exportação web e renderizador Rust. O suporte por palavra parte da separação por espaços. A estrutura interna dos componentes precisa ser auditada no fork antes de nomear arquivos ou alterar interfaces.
 
-| Área | Decisão |
-|---|---|
-| Layout e motor de letras | Preservar níveis de linha e palavra; acrescentar mapeamento entre letras sem alterar a granularidade temporal |
-| Editor de texto e comandos existentes | Preservar compatibilidade; acrescentar editor de paródia lado a lado |
-| Timeline e transporte | Ampliar para múltiplas faixas, formas de onda, loop, seleção e ajustes finos |
-| Prévia e estilos | Preservar e acrescentar presets da Ameciclo |
-| Player e exportação | Adaptar para relógio comum, mixer de monitoramento e mixer de exportação |
-| Projetos e OPFS | Ampliar esquema, migração e biblioteca de materiais reutilizáveis |
-| Renderizador web e Rust | Preservar; garantir paridade de tempos, áudio e estilo com as novas funcionalidades |
-| Aquisição de conteúdo e IA | Novos módulos independentes do editor |
-| Animações | Novo módulo de fundo procedural, fase final |
+| Área                                  | Decisão                                                                                                       |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Layout e motor de letras              | Preservar níveis de linha e palavra; acrescentar mapeamento entre letras sem alterar a granularidade temporal |
+| Editor de texto e comandos existentes | Preservar compatibilidade; acrescentar editor de paródia lado a lado                                          |
+| Timeline e transporte                 | Ampliar para múltiplas faixas, formas de onda, loop, seleção e ajustes finos                                  |
+| Prévia e estilos                      | Preservar e acrescentar presets da Ameciclo                                                                   |
+| Player e exportação                   | Adaptar para relógio comum, mixer de monitoramento e mixer de exportação                                      |
+| Projetos e OPFS                       | Ampliar esquema, migração e biblioteca de materiais reutilizáveis                                             |
+| Renderizador web e Rust               | Preservar; garantir paridade de tempos, áudio e estilo com as novas funcionalidades                           |
+| Aquisição de conteúdo e IA            | Novos módulos independentes do editor                                                                         |
+| Animações                             | Novo módulo de fundo procedural, fase final                                                                   |
 
 ### Layout proposto
 
@@ -219,20 +219,25 @@ flowchart TB
 ### Contrato sugerido (adaptar ao código real)
 
 ```ts
-type EngineKind = 'browser' | 'local-service' | 'remote-service';
-type JobKind = 'separate' | 'transcribe' | 'align' | 'map-versions' | 'analyze-music' | 'render';
-type JobState = 'queued' | 'downloading' | 'running' | 'completed' | 'failed' | 'cancelled';
+type EngineKind = 'browser' | 'local-service' | 'remote-service'
+type JobKind = 'separate' | 'transcribe' | 'align' | 'map-versions' | 'analyze-music' | 'render'
+type JobState = 'queued' | 'downloading' | 'running' | 'completed' | 'failed' | 'cancelled'
 type JobProgress = {
-  id: string; kind: JobKind; state: JobState; stage: string;
-  fraction?: number; elapsedMs: number; etaRangeMs?: [number, number];
-  errorCode?: string;
-};
+	id: string
+	kind: JobKind
+	state: JobState
+	stage: string
+	fraction?: number
+	elapsedMs: number
+	etaRangeMs?: [number, number]
+	errorCode?: string
+}
 interface ProcessingEngine {
-  capabilities(): Promise<EngineCapabilities>;
-  start(job: JobRequest): Promise<string>;
-  progress(jobId: string): AsyncIterable<JobProgress>;
-  cancel(jobId: string): Promise<void>;
-  result(jobId: string): Promise<JobResult>;
+	capabilities(): Promise<EngineCapabilities>
+	start(job: JobRequest): Promise<string>
+	progress(jobId: string): AsyncIterable<JobProgress>
+	cancel(jobId: string): Promise<void>
+	result(jobId: string): Promise<JobResult>
 }
 ```
 
@@ -242,22 +247,28 @@ interface ProcessingEngine {
 
 Plugins internos são módulos TypeScript registrados em `src/lib/kary/plugins/registry.ts` e exibidos na aba **Plugins** do editor. Cada plugin declara um manifesto (`id`, `name`, `description`, `category`, `version`), campos de formulário opcionais, entrada de arquivo opcional e uma função `run(params, ctx, file)`. `ctx` expõe o projeto, a letra ativa, a duração da mídia e ações de alto nível (`applyLyrics`, `setActiveLyrics`, `notify`), de modo que alterações passem pelas mesmas funções de atualização da UI e entrem no desfazer/refazer.
 
-O primeiro plugin implementado foi **Importar letra de arquivo** (`.txt`/`.lrc`, incluindo tempos de linha e de palavra). A ordem planejada, do mais fácil ao mais difícil, é: (1) importação/exportação de letras e sincronia; (2) ações de menu e utilidades de edição; (3) busca de metadados e letras em serviços públicos; (4) análise local de áudio (BPM, duração, alinhamento aproximado); (5) separação vocal e transcrição em worker/serviço local; (6) renderização, animação procedural e automações. Plugins de rede devem declarar claramente o que enviam e funcionar apenas sob ação explícita.
+O primeiro plugin implementado foi **Importar letra de arquivo** (`.txt`/`.lrc`, incluindo tempos de linha e de palavra). A ordem planejada, do mais fácil ao mais difícil, é: (1) importação/exportação de letras e sincronia; (2) ações de menu e utilidades de edição; (3) busca de metadados e letras em serviços públicos; (4) análise local de áudio (BPM, duração, alinhamento aproximado, incluindo forced-alignment com Stable-ts/CTC para sincronizar letra conhecida); (5) separação vocal e transcrição em worker/serviço local; (6) renderização, animação procedural e automações. Plugins de rede devem declarar claramente o que enviam e funcionar apenas sob ação explícita.
+
+### Modo paródia e versão ativa
+
+As ferramentas de paródia ficam atrás de um **Modo paródia** (persistido em `AppSettings.parodyMode`), mantendo o "Kary normal" para quem só quer sincronizar uma letra. No modo paródia, a barra **Modo paródia / Versão ativa (Original | Paródia)** aparece sob as abas do editor e unifica o que antes estava duplicado entre Sincronia e Letras: a versão ativa é a usada na sincronia, na prévia e na exportação, e a sincronia por linha é compartilhada entre as duas versões. A cor de destaque acompanha a versão ativa — céu (sky) para a original e rosa (pink) para a paródia — na aba Sincronia, nas caixas de frase da timeline e no rótulo da faixa de sincronia. O título da paródia (`metadata.parodyTitle`, serializado como `meta parody-title`) aparece no painel de configurações e no título da aba do navegador enquanto o modo estiver ativo.
+
+LRC importado normalmente traz apenas tempos de início. A ferramenta **Preencher fins** (aba Sincronia) dá a cada linha sem fim explícito um fim derivado do início da próxima linha (ou da duração da mídia, para a última), ignorando inícios sobrepostos para não gerar durações nulas; é uma única entrada do desfazer/refazer. Forced-alignment (Stable-ts/CTC) permanece planejado como plugin posterior (fase 4).
 
 ### Modelo conceitual de dados
 
-| Entidade | Campos mínimos |
-|---|---|
-| Project | id, schemaVersion, título, artista, tipo, assets, versões de letra, masterTrackId, estilo, mix de revisão/exportação, animationSettings, modo temporal (linha/palavra), datas |
-| AudioAsset | id, hash, papel (original/instrumental/vocal/guide), codec, sampleRate, canais, duração, origem, offsetMs, modelVersion, armazenamento |
-| LyricsVersion | id, tipo (original/parody), texto, seções, versos, fonte, idioma, revisão |
-| LyricUnit | id, texto, tipo (linha/palavra), parentId, startMs/endMs opcionais, origem temporal, reviewState, locked |
-| VerseMapping | ids de versos originais e paródia, âncoras, diagnóstico, revisão |
-| VerseDiagnostic | id da linha, contagem textual estimada, ajustes manuais, delta, origem; sem timestamps silábicos |
-| TimingClipboard | âncora, unidades de linha/palavra com tempos relativos, texto e metadados de origem |
-| TimeMap | asset de origem/destino, pares de âncoras, regiões não mapeadas, método |
-| Job | id, tipo, engine, modelo/versão, parâmetros, estado, progresso, outputs, falha |
-| Source | provedor, URL, identificador, data, créditos, licença/permissão declarada, finalidade pretendida quando informada |
+| Entidade        | Campos mínimos                                                                                                                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project         | id, schemaVersion, título, artista, tipo, assets, versões de letra, masterTrackId, estilo, mix de revisão/exportação, animationSettings, modo temporal (linha/palavra), datas |
+| AudioAsset      | id, hash, papel (original/instrumental/vocal/guide), codec, sampleRate, canais, duração, origem, offsetMs, modelVersion, armazenamento                                        |
+| LyricsVersion   | id, tipo (original/parody), texto, seções, versos, fonte, idioma, revisão                                                                                                     |
+| LyricUnit       | id, texto, tipo (linha/palavra), parentId, startMs/endMs opcionais, origem temporal, reviewState, locked                                                                      |
+| VerseMapping    | ids de versos originais e paródia, âncoras, diagnóstico, revisão                                                                                                              |
+| VerseDiagnostic | id da linha, contagem textual estimada, ajustes manuais, delta, origem; sem timestamps silábicos                                                                              |
+| TimingClipboard | âncora, unidades de linha/palavra com tempos relativos, texto e metadados de origem                                                                                           |
+| TimeMap         | asset de origem/destino, pares de âncoras, regiões não mapeadas, método                                                                                                       |
+| Job             | id, tipo, engine, modelo/versão, parâmetros, estado, progresso, outputs, falha                                                                                                |
+| Source          | provedor, URL, identificador, data, créditos, licença/permissão declarada, finalidade pretendida quando informada                                                             |
 
 Tempos inteiros em milissegundos no domínio; conversões para segundos/amostras na fronteira do motor. Usar IDs estáveis, assets imutáveis e migração compatível com projetos Kary existentes. Backups devem ser portáteis; sem referências obrigatórias a URLs temporárias.
 
@@ -265,36 +276,36 @@ Tempos inteiros em milissegundos no domínio; conversões para segundos/amostras
 
 Números abaixo são faixas preliminares para planejamento, não benchmarks. Medir com versões/modelos reais antes de publicá-los como garantia. Downloads dependem de quantização e arquivos auxiliares.
 
-| Modelo candidato | Download aproximado | Uso |
-|---|---:|---|
-| MDX KARA 2 | 30 MB | alternativa leve, pode preservar backing vocals |
-| MDX Voc FT | 67 MB | separador inicial |
-| Whisper Tiny q8 | 40–60 MB | teste rápido |
-| Whisper Base q8 | 75–100 MB | padrão inicial |
-| Whisper Small q8 | 250–350 MB | alternativa mais pesada |
-| CTC português | a medir | alinhamento forçado opcional |
+| Modelo candidato | Download aproximado | Uso                                             |
+| ---------------- | ------------------: | ----------------------------------------------- |
+| MDX KARA 2       |               30 MB | alternativa leve, pode preservar backing vocals |
+| MDX Voc FT       |               67 MB | separador inicial                               |
+| Whisper Tiny q8  |            40–60 MB | teste rápido                                    |
+| Whisper Base q8  |           75–100 MB | padrão inicial                                  |
+| Whisper Small q8 |          250–350 MB | alternativa mais pesada                         |
+| CTC português    |             a medir | alinhamento forçado opcional                    |
 
 Combinação inicial estimada de 140–170 MB de pesos; runtime e demais arquivos podem acrescentar tamanho relevante. Memória de execução é maior que download. Não carregar todos os modelos simultaneamente.
 
-| Perfil | Configuração indicativa | Uso esperado |
-|---|---|---|
-| Limitado | 4 GB RAM / CPU antiga | edição manual; modelos leves sob teste, risco de memória |
-| Mínimo de teste | 8 GB / 4 threads | processamento sequencial, sem garantia de velocidade |
-| Recomendado inicial | 16 GB / i5 ou Ryzen 5 relativamente recente | edição e IA local; GPU integrada se compatível |
-| Avançado | 16–32 GB / GPU dedicada 6–12 GB VRAM | processamento nativo mais rápido, sujeito a suporte |
-| Servidor | 8 vCPU/16 GB ou GPU adequada | fila com 1 job intensivo por vez inicialmente; medir antes de ampliar |
+| Perfil              | Configuração indicativa                     | Uso esperado                                                          |
+| ------------------- | ------------------------------------------- | --------------------------------------------------------------------- |
+| Limitado            | 4 GB RAM / CPU antiga                       | edição manual; modelos leves sob teste, risco de memória              |
+| Mínimo de teste     | 8 GB / 4 threads                            | processamento sequencial, sem garantia de velocidade                  |
+| Recomendado inicial | 16 GB / i5 ou Ryzen 5 relativamente recente | edição e IA local; GPU integrada se compatível                        |
+| Avançado            | 16–32 GB / GPU dedicada 6–12 GB VRAM        | processamento nativo mais rápido, sujeito a suporte                   |
+| Servidor            | 8 vCPU/16 GB ou GPU adequada                | fila com 1 job intensivo por vez inicialmente; medir antes de ampliar |
 
 Estimativa para áudio de 4 minutos, modelos compactos e uma única tarefa por vez:
 
-| Etapa | CPU intermediária | GPU dedicada compatível |
-|---|---:|---:|
-| Separação vocal | 2–10 min | 15–90 s |
-| Whisper Base | 30 s–3 min | 5–45 s |
-| Alinhamento textual | segundos | segundos |
-| Alinhamento acústico adicional | 30 s–4 min | 10–90 s |
-| Diagnóstico textual por verso e copiar/deslocar trechos | instantâneo a segundos | não requer GPU |
-| Transferência de paródia por linha | segundos | não requer GPU |
-| Exportação 1080p | 2–15 min ou mais | 30 s–5 min ou mais, se encoder acelerado |
+| Etapa                                                   |      CPU intermediária |                  GPU dedicada compatível |
+| ------------------------------------------------------- | ---------------------: | ---------------------------------------: |
+| Separação vocal                                         |               2–10 min |                                  15–90 s |
+| Whisper Base                                            |             30 s–3 min |                                   5–45 s |
+| Alinhamento textual                                     |               segundos |                                 segundos |
+| Alinhamento acústico adicional                          |             30 s–4 min |                                  10–90 s |
+| Diagnóstico textual por verso e copiar/deslocar trechos | instantâneo a segundos |                           não requer GPU |
+| Transferência de paródia por linha                      |               segundos |                           não requer GPU |
+| Exportação 1080p                                        |       2–15 min ou mais | 30 s–5 min ou mais, se encoder acelerado |
 
 Tempo de download excluído. GPU não garante aceleração do exportador web. Não somar etapas puladas. Reservar inicialmente 2–5 GB livres por projeto em processamento/exportação, com checagem dinâmica de espaço; stems WAV estéreo 44,1 kHz/16 bit de 4 minutos ocupam ~42 MB cada, e buffers/vídeo intermediário podem ser muito maiores.
 
@@ -313,30 +324,30 @@ Tempo de download excluído. GPU não garante aceleração do exportador web. N�
 
 ## 8. Roadmap e critérios de aceite
 
-| Fase | Entrega | Critério de conclusão |
-|---|---|---|
-| 0 — Auditoria | Fork, build/teste, mapa dos componentes e esquema, revisão de licenças, fixtures | Kary original funciona e exporta; decisões registradas |
-| 1 — Base e autoria | Wizard, busca LRCLIB, importação, projeto, editor original/paródia, diagnóstico textual inicial, avisos de procedência e reutilização de trechos | Usuário escreve e edita paródia mesmo sem IA; projeto reabre |
-| 2 — Áudio multifaixa | Player/mixer, formas de onda, separação local e cache | Ouvir vocal e instrumental em solo; exportar apenas instrumental; sem upload |
-| 3 — Sincronização automática | Whisper local, correção textual, importação de tempos, transferência por linha, edição por linha/palavra | Gerar karaokê revisável da letra correta; transferir linhas e manter palavra opcional; marcar estimativas; teste com corpus |
-| 4 — Refinamento musical | Alinhamento acústico, mapa entre gravações, voz-guia, laços e diagnósticos avançados | Resolver casos de bases distintas e paródias sem encaixe trivial; manual sempre disponível |
-| 5 — Consolidação | Serviço local/remoto opcional, biblioteca, formatos extras, lote, acessibilidade, testes | Mesmo projeto funciona em modos suportados; upload explícito; estimativas baseadas em medições |
-| 6 — Visual | Templates Ameciclo, animação procedural, SVGs próprios e gerador textual de prompts | Seed reproduzível, fundo não interfere na letra, preview/export consistentes; prompt editável/copiável sem API externa |
+| Fase                         | Entrega                                                                                                                                          | Critério de conclusão                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| 0 — Auditoria                | Fork, build/teste, mapa dos componentes e esquema, revisão de licenças, fixtures                                                                 | Kary original funciona e exporta; decisões registradas                                                                      |
+| 1 — Base e autoria           | Wizard, busca LRCLIB, importação, projeto, editor original/paródia, diagnóstico textual inicial, avisos de procedência e reutilização de trechos | Usuário escreve e edita paródia mesmo sem IA; projeto reabre                                                                |
+| 2 — Áudio multifaixa         | Player/mixer, formas de onda, separação local e cache                                                                                            | Ouvir vocal e instrumental em solo; exportar apenas instrumental; sem upload                                                |
+| 3 — Sincronização automática | Whisper local, correção textual, importação de tempos, transferência por linha, edição por linha/palavra                                         | Gerar karaokê revisável da letra correta; transferir linhas e manter palavra opcional; marcar estimativas; teste com corpus |
+| 4 — Refinamento musical      | Alinhamento acústico, mapa entre gravações, voz-guia, laços e diagnósticos avançados                                                             | Resolver casos de bases distintas e paródias sem encaixe trivial; manual sempre disponível                                  |
+| 5 — Consolidação             | Serviço local/remoto opcional, biblioteca, formatos extras, lote, acessibilidade, testes                                                         | Mesmo projeto funciona em modos suportados; upload explícito; estimativas baseadas em medições                              |
+| 6 — Visual                   | Templates Ameciclo, animação procedural, SVGs próprios e gerador textual de prompts                                                              | Seed reproduzível, fundo não interfere na letra, preview/export consistentes; prompt editável/copiável sem API externa      |
 
 P0 = essencial, P1 = evolução, P2 = posterior. O MVP publicável inclui fases 0–3, modo por linha como padrão de paródia, cópia/deslocamento de trechos e exportação funcional; não esperar animações, servidor ou alinhamento avançado para disponibilizá-lo.
 
 ### Estimativa de tokens de agente de programação
 
-| Fase | Faixa estimada |
-|---|---:|
-| 0 | 15–30 mil |
-| 1 | 35–80 mil |
-| 2 | 40–90 mil |
-| 3 | 45–100 mil |
-| 4 | 40–100 mil |
-| 5 | 40–100 mil |
-| 6 | 20–55 mil |
-| Total | 235–555 mil |
+| Fase  | Faixa estimada |
+| ----- | -------------: |
+| 0     |      15–30 mil |
+| 1     |      35–80 mil |
+| 2     |      40–90 mil |
+| 3     |     45–100 mil |
+| 4     |     40–100 mil |
+| 5     |     40–100 mil |
+| 6     |      20–55 mil |
+| Total |    235–555 mil |
 
 As faixas foram mantidas como orçamento conservador da versão anterior: remover sincronização silábica reduz escopo, enquanto reutilização de trechos e recursos visuais adicionam trabalho. Estimativa de entrada + saída acumulada, incluindo leituras, implementações e correções; não é contagem medida nem garantia. Revisar depois de auditar o fork. MVP fases 0–3: 135–300 mil tokens. Uso final das ferramentas locais de áudio não consome tokens de LLM.
 

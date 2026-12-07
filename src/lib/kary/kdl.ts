@@ -76,10 +76,12 @@ function readMetadata(doc: Document): Metadata {
 	const meta = doc.findNodeByName('meta')
 	if (!meta?.children) return { ...defaultMetadata }
 	const source = meta.children.findNodeByName('source')?.getArgument(0)
+	const parodyTitle = meta.children.findNodeByName('parody-title')?.getArgument(0)
 	return {
 		title: String(meta.children.findNodeByName('title')?.getArgument(0) ?? ''),
 		artist: String(meta.children.findNodeByName('artist')?.getArgument(0) ?? ''),
 		creator: String(meta.children.findNodeByName('creator')?.getArgument(0) ?? ''),
+		...(parodyTitle ? { parodyTitle: String(parodyTitle) } : {}),
 		...(source ? { source: String(source) } : {}),
 	}
 }
@@ -516,6 +518,9 @@ function buildMetadata(meta: Metadata): Node {
 	node.appendNode(nodeWithArg('artist', meta.artist))
 	if (meta.creator) {
 		node.appendNode(nodeWithArg('creator', meta.creator))
+	}
+	if (meta.parodyTitle) {
+		node.appendNode(nodeWithArg('parody-title', meta.parodyTitle))
 	}
 	if (meta.source) {
 		node.appendNode(nodeWithArg('source', meta.source))

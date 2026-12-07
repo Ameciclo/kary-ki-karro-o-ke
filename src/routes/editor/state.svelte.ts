@@ -25,6 +25,7 @@ import { metronomeTick, resetMetronome } from '$lib/kary/metronome'
 export { fitCountdownGrid } from '$lib/kary/countdown'
 import { prepareLines, type Segment } from '$lib/kary/lyrics/layout'
 import { createTombstone, reconcile } from '$lib/kary/lyrics/reconcile'
+import { fillMissingLineEnds } from '$lib/kary/lyrics/line-ends'
 import { SvelteMap } from 'svelte/reactivity'
 import { extractWaveform, type WaveformData } from './timeline/waveform'
 import toast from 'svelte-french-toast'
@@ -80,13 +81,19 @@ export const layoutIssues: { list: LayoutIssue[] } = $state({ list: [] })
 
 export interface TimingClipboard {
 	anchor: number
-	items: { offset: number; duration?: number; wordTimings: { offset: number; duration?: number }[] }[]
+	items: {
+		offset: number
+		duration?: number
+		wordTimings: { offset: number; duration?: number }[]
+	}[]
 	sourceLabel: string
 }
 export const timingClipboard = $state<{ value: TimingClipboard | null }>({ value: null })
 export const timingUi = $state<{ selectedLineIndex: number | null }>({ selectedLineIndex: null })
 
-export function setTimingClipboard(v: TimingClipboard | null) { timingClipboard.value = v }
+export function setTimingClipboard(v: TimingClipboard | null) {
+	timingClipboard.value = v
+}
 
 export function pasteTimingClipboardAtTime(anchorTime: number): void {
 	const p = editorState.project
@@ -95,18 +102,28 @@ export function pasteTimingClipboardAtTime(anchorTime: number): void {
 	// determine destination start line: selected line, or first timed line at/after anchor
 	let targetIdx = timingUi.selectedLineIndex
 	if (targetIdx == null) {
-		const doc = parseLyrics((p.activeLyrics === 'parody' ? p.parodyLyrics : p.lyrics))
+		const doc = parseLyrics(p.activeLyrics === 'parody' ? p.parodyLyrics : p.lyrics)
 		let li = 0
 		const indices: number[] = []
-		for (const n of doc.nodes) { if (n.type === 'lyric') { li++; indices.push(li) } }
+		for (const n of doc.nodes) {
+			if (n.type === 'lyric') {
+				li++
+				indices.push(li)
+			}
+		}
 		targetIdx = indices[0] ?? null
 	}
 	if (targetIdx == null) return
 	// build lyric index list
-	const doc = parseLyrics((p.activeLyrics === 'parody' ? p.parodyLyrics : p.lyrics))
+	const doc = parseLyrics(p.activeLyrics === 'parody' ? p.parodyLyrics : p.lyrics)
 	let li = 0
 	const indices: number[] = []
-	for (const n of doc.nodes) { if (n.type === 'lyric') { li++; indices.push(li) } }
+	for (const n of doc.nodes) {
+		if (n.type === 'lyric') {
+			li++
+			indices.push(li)
+		}
+	}
 	const pos = indices.indexOf(targetIdx)
 	if (pos < 0) return
 	pushUndo()
@@ -115,7 +132,10 @@ export function pasteTimingClipboardAtTime(anchorTime: number): void {
 		if (lineIndex == null) break
 		const src = clip.items[i]
 		let lt = p.timing.find((t) => t.lineIndex === lineIndex)
-		if (!lt) { lt = { lineIndex, start: 0, wordTimings: [] }; p.timing.push(lt) }
+		if (!lt) {
+			lt = { lineIndex, start: 0, wordTimings: [] }
+			p.timing.push(lt)
+		}
 		lt.start = Math.max(0, anchorTime + src.offset)
 		lt.duration = src.duration
 		lt.wordTimings = src.wordTimings.map((w) => ({ offset: w.offset, duration: w.duration }))
@@ -141,13 +161,17 @@ export function parsedLyrics() {
 }
 
 /** Parsed original lyrics (for side-by-side / reference). */
-const _parsedOriginalLyrics = $derived(editorState.project ? parseLyrics(editorState.project.lyrics) : null)
+const _parsedOriginalLyrics = $derived(
+	editorState.project ? parseLyrics(editorState.project.lyrics) : null,
+)
 export function parsedOriginalLyrics() {
 	return _parsedOriginalLyrics
 }
 
 /** Parsed parody lyrics (for side-by-side / reference). */
-const _parsedParodyLyrics = $derived(editorState.project ? parseLyrics(editorState.project.parodyLyrics) : null)
+const _parsedParodyLyrics = $derived(
+	editorState.project ? parseLyrics(editorState.project.parodyLyrics) : null,
+)
 export function parsedParodyLyrics() {
 	return _parsedParodyLyrics
 }
@@ -206,6 +230,24 @@ export function setActiveLyrics(which: 'original' | 'parody'): void {
 	// View switch only; don't pollute undo history.
 	project.activeLyrics = which
 	markDirty()
+}
+
+/**
+ * Give every timed line an explicit end based on the next later line (or the
+ * media duration for the last one). Useful right after importing LRC files,
+ * which usually only carry start times.
+ */
+export function fillLineEnds(): number {
+	const project = editorState.project
+	if (!project || project.timing.length === 0) return 0
+
+	const { timings, filled } = fillMissingLineEnds(project.timing, editorState.duration)
+	if (filled === 0) return 0
+
+	pushUndo()
+	project.timing = timings
+	markDirty()
+	return filled
 }
 
 /** Edit a specific lyrics version (used by side-by-side editor). */
@@ -317,6 +359,18 @@ export function saveAppSettings(): void {
 	persistSettings($state.snapshot(appSettings))
 }
 
+/**
+ * Toggle the parody workflow. Normal mode keeps Kary's single-lyrics flow and
+ * always previews/exports the original; parody mode exposes the second version
+ * plus the active-version switch.
+ */
+export function setParodyMode(enabled: boolean): void {
+	if (appSettings.parodyMode === enabled) return
+	appSettings.parodyMode = enabled
+	if (!enabled) setActiveLyrics('original')
+	saveAppSettings()
+}
+
 /** Load a project by ID and set it as the active editor project. */
 export async function openProject(projectId: string): Promise<boolean> {
 	const result = await loadProject(projectId)
@@ -331,6 +385,8 @@ export async function openProject(projectId: string): Promise<boolean> {
 	editorState.playing = false
 	editorState.currentTime = 0
 	editorState.duration = 0
+	// A project saved with the parody version active implies the parody workflow.
+	if (result.project.activeLyrics === 'parody') appSettings.parodyMode = true
 	setLastOpenedProject(projectId)
 
 	// Initialize audio/video elements from project media
@@ -651,7 +707,11 @@ const SAVE_DELAY = 1500 // ms
 // Undo / Redo (project snapshot history)
 // ---------------------------------------------------------------------------
 
-export interface HistoryEntry { ts: number; label: string; snapshot: string }
+export interface HistoryEntry {
+	ts: number
+	label: string
+	snapshot: string
+}
 const undoStack: HistoryEntry[] = $state([])
 const redoStack: HistoryEntry[] = $state([])
 let lastUndoPush = 0
@@ -684,10 +744,18 @@ export function pushUndo(coalesceKey?: string): void {
 	lastUndoPush = now
 }
 
-export function canUndo(): boolean { return undoStack.length > 0 }
-export function canRedo(): boolean { return redoStack.length > 0 }
-export function getUndoHistory(): HistoryEntry[] { return undoStack }
-export function getRedoHistory(): HistoryEntry[] { return redoStack }
+export function canUndo(): boolean {
+	return undoStack.length > 0
+}
+export function canRedo(): boolean {
+	return redoStack.length > 0
+}
+export function getUndoHistory(): HistoryEntry[] {
+	return undoStack
+}
+export function getRedoHistory(): HistoryEntry[] {
+	return redoStack
+}
 
 export function undo(): void {
 	const p = editorState.project

@@ -24,6 +24,7 @@
 	import LyricsPanel from './LyricsPanel.svelte'
 	import MediaPanel from './MediaPanel.svelte'
 	import TimingPanel from './TimingPanel.svelte'
+	import LyricsModeBar from './LyricsModeBar.svelte'
 	import PluginsPanel from './PluginsPanel.svelte'
 	import SettingsPanel from './SettingsPanel.svelte'
 	import Preview from './Preview.svelte'
@@ -192,11 +193,20 @@
 		clearLastOpenedProject()
 		await goto(resolve('/?home' as '/'))
 	}
+
+	const projectTitle = $derived.by(() => {
+		const metadata = editorState.project?.metadata
+		if (!metadata) return 'Editor'
+		if (appSettings.parodyMode && metadata.parodyTitle) {
+			return metadata.title ? `${metadata.parodyTitle} (${metadata.title})` : metadata.parodyTitle
+		}
+		return metadata.title || 'Editor'
+	})
 </script>
 
 <svelte:head>
 	<title>
-		{import.meta.env.DEV && '[dev] '}{editorState?.project?.metadata.title ?? 'Editor'} - kary
+		{import.meta.env.DEV && '[dev] '}{projectTitle} - kary
 	</title>
 </svelte:head>
 
@@ -233,42 +243,81 @@
 					>
 						<button
 							class="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm text-zinc-300 transition-colors hover:bg-zinc-700"
-							onclick={() => { menuOpen = false; exportDialog?.open() }}
+							onclick={() => {
+								menuOpen = false
+								exportDialog?.open()
+							}}
 						>
 							<ExportIcon class="size-4" />
 							{appSettings.language === 'pt' ? 'Exportar vídeo...' : 'Export video...'}
 						</button>
 						<button
 							class="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm text-zinc-300 transition-colors hover:bg-zinc-700"
-							onclick={() => { menuOpen = false; downloadKaryArchive() }}
+							onclick={() => {
+								menuOpen = false
+								downloadKaryArchive()
+							}}
 						>
 							<DownloadSimpleIcon class="size-4" />
 							{appSettings.language === 'pt' ? 'Salvar como .kary...' : 'Save as .kary...'}
 						</button>
 						<div class="my-1 border-t border-zinc-700"></div>
-						<div class="px-3 py-2 text-xs text-zinc-500">{appSettings.language === 'pt' ? 'Idioma' : 'Language'}</div>
+						<div class="px-3 py-2 text-xs text-zinc-500">
+							{appSettings.language === 'pt' ? 'Idioma' : 'Language'}
+						</div>
 						<div class="flex gap-2 px-3 pb-2">
-							<button class="rounded px-2 py-1 text-xs {appSettings.language === 'pt' ? 'bg-zinc-600 text-white' : 'bg-zinc-900 text-zinc-400'}" onclick={() => { appSettings.language = 'pt'; saveAppSettings() }}>PT-BR</button>
-							<button class="rounded px-2 py-1 text-xs {appSettings.language === 'en' ? 'bg-zinc-600 text-white' : 'bg-zinc-900 text-zinc-400'}" onclick={() => { appSettings.language = 'en'; saveAppSettings() }}>EN</button>
+							<button
+								class="rounded px-2 py-1 text-xs {appSettings.language === 'pt'
+									? 'bg-zinc-600 text-white'
+									: 'bg-zinc-900 text-zinc-400'}"
+								onclick={() => {
+									appSettings.language = 'pt'
+									saveAppSettings()
+								}}>PT-BR</button
+							>
+							<button
+								class="rounded px-2 py-1 text-xs {appSettings.language === 'en'
+									? 'bg-zinc-600 text-white'
+									: 'bg-zinc-900 text-zinc-400'}"
+								onclick={() => {
+									appSettings.language = 'en'
+									saveAppSettings()
+								}}>EN</button
+							>
 						</div>
 						<div class="my-1 border-t border-zinc-700"></div>
-						<div class="px-3 py-2 text-xs text-zinc-500">{appSettings.language === 'pt' ? 'Histórico (voltar para)' : 'History (go back to)'}</div>
+						<div class="px-3 py-2 text-xs text-zinc-500">
+							{appSettings.language === 'pt' ? 'Histórico (voltar para)' : 'History (go back to)'}
+						</div>
 						<div class="max-h-48 overflow-auto pb-1">
 							{#each getUndoHistory().slice(-12).reverse() as entry, i (entry.ts + '-' + i)}
 								{@const realIndex = getUndoHistory().length - 1 - i}
-								<button class="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-xs text-zinc-300 hover:bg-zinc-700" onclick={() => { jumpToHistory(realIndex); menuOpen = false }}>
+								<button
+									class="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-xs text-zinc-300 hover:bg-zinc-700"
+									onclick={() => {
+										jumpToHistory(realIndex)
+										menuOpen = false
+									}}
+								>
 									<span class="truncate">{entry.label}</span>
-									<span class="shrink-0 text-zinc-500">{new Date(entry.ts).toLocaleTimeString()}</span>
+									<span class="shrink-0 text-zinc-500"
+										>{new Date(entry.ts).toLocaleTimeString()}</span
+									>
 								</button>
 							{/each}
 							{#if getUndoHistory().length === 0}
-								<div class="px-3 py-1.5 text-xs text-zinc-500">{appSettings.language === 'pt' ? 'Nenhuma alteração ainda' : 'No changes yet'}</div>
+								<div class="px-3 py-1.5 text-xs text-zinc-500">
+									{appSettings.language === 'pt' ? 'Nenhuma alteração ainda' : 'No changes yet'}
+								</div>
 							{/if}
 						</div>
 						<div class="my-1 border-t border-zinc-700"></div>
 						<button
 							class="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm text-zinc-300 transition-colors hover:bg-zinc-700"
-							onclick={() => { menuOpen = false; handleCloseProject() }}
+							onclick={() => {
+								menuOpen = false
+								handleCloseProject()
+							}}
 						>
 							<HouseIcon class="size-4" />
 							{appSettings.language === 'pt' ? 'Início' : 'Home'}
@@ -277,21 +326,22 @@
 				{/if}
 			</div>
 
-			{#each [
-				{ id: 'lyrics', pt: 'Letra', en: 'Lyrics' },
-				{ id: 'media', pt: 'Mídia', en: 'Media' },
-				{ id: 'timing', pt: 'Sincronia', en: 'Timing' },
-				{ id: 'plugins', pt: 'Plugins', en: 'Plugins' },
-				{ id: 'settings', pt: 'Config.', en: 'Settings' },
-			] as tab (tab.id)}
+			{#each [{ id: 'lyrics', pt: 'Letra', en: 'Lyrics' }, { id: 'media', pt: 'Mídia', en: 'Media' }, { id: 'timing', pt: 'Sincronia', en: 'Timing' }, { id: 'plugins', pt: 'Plugins', en: 'Plugins' }, { id: 'settings', pt: 'Config.', en: 'Settings' }] as tab (tab.id)}
 				<button
-					class="flex-1 cursor-pointer px-3 py-2 text-sm font-medium transition-colors {editorState.activeTab === tab.id ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 hover:text-zinc-200'}"
-					onclick={() => { editorState.activeTab = tab.id as typeof editorState.activeTab }}
+					class="flex-1 cursor-pointer px-3 py-2 text-sm font-medium transition-colors {editorState.activeTab ===
+					tab.id
+						? 'bg-zinc-800 text-zinc-50'
+						: 'text-zinc-400 hover:text-zinc-200'}"
+					onclick={() => {
+						editorState.activeTab = tab.id as typeof editorState.activeTab
+					}}
 				>
 					{appSettings.language === 'pt' ? tab.pt : tab.en}
 				</button>
 			{/each}
 		</nav>
+
+		<LyricsModeBar />
 
 		<div class="min-h-0 flex-1 overflow-y-auto">
 			{#if editorState.activeTab === 'lyrics'}

@@ -13,7 +13,9 @@
 			<fieldset class="space-y-2">
 				<legend class="font-semibold text-zinc-300">Project</legend>
 				<label class="block">
-					<span class="text-xs text-zinc-400">Title</span>
+					<span class="text-xs text-zinc-400"
+						>{appSettings.parodyMode ? 'Original title' : 'Title'}</span
+					>
 					<input
 						type="text"
 						class="mt-1 block w-full rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:ring-1 focus:ring-zinc-500"
@@ -21,6 +23,18 @@
 						oninput={markDirty}
 					/>
 				</label>
+				{#if appSettings.parodyMode}
+					<label class="block">
+						<span class="text-xs text-pink-300">Parody title</span>
+						<input
+							type="text"
+							class="mt-1 block w-full rounded border border-pink-900/60 bg-zinc-800 px-3 py-1.5 text-sm text-pink-100 outline-none placeholder:text-zinc-600 focus:ring-1 focus:ring-pink-500"
+							bind:value={editorState.project.metadata.parodyTitle}
+							oninput={markDirty}
+							placeholder="Nome da paródia"
+						/>
+					</label>
+				{/if}
 				<label class="block">
 					<span class="text-xs text-zinc-400">Artist</span>
 					<input
