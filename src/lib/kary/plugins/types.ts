@@ -15,7 +15,9 @@ export type PluginValue = string | number | boolean
 export interface PluginField {
 	key: string
 	label: string
-	type: 'text' | 'number'
+	type: 'text' | 'number' | 'select'
+	/** Fixed choices for `select` fields. */
+	choices?: { value: string; label: string }[]
 	placeholder?: string
 	defaultValue?: PluginValue
 	required?: boolean
@@ -44,6 +46,8 @@ export interface PluginContext {
 	/** Replace a lyrics version; when timings are supplied they replace the old ones. */
 	applyLyrics(which: ActiveLyrics, text: string, timings?: LineTiming[], source?: string): void
 	setActiveLyrics(which: ActiveLyrics): void
+	/** Offer a text file to the browser as a download (export plugins). */
+	downloadText(filename: string, content: string, mime?: string): void
 	notify(message: string, tone?: PluginTone): void
 }
 

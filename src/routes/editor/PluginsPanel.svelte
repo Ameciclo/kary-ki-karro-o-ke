@@ -157,15 +157,28 @@
 							{#each fields as field (field.key)}
 								<label class="flex flex-col gap-1 text-xs text-zinc-400">
 									{field.label}
-									<input
-										class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100 outline-none focus:border-zinc-500"
-										type={field.type}
-										placeholder={field.placeholder ?? ''}
-										value={params[field.key] ?? ''}
-										required={field.required}
-										oninput={(e) =>
-											(params[field.key] = (e.currentTarget as HTMLInputElement).value)}
-									/>
+									{#if field.type === 'select'}
+										<select
+											class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100 outline-none focus:border-zinc-500"
+											value={String(params[field.key] ?? field.choices?.[0]?.value ?? '')}
+											onchange={(e) =>
+												(params[field.key] = (e.currentTarget as HTMLSelectElement).value)}
+										>
+											{#each field.choices ?? [] as choice (choice.value)}
+												<option value={choice.value}>{choice.label}</option>
+											{/each}
+										</select>
+									{:else}
+										<input
+											class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100 outline-none focus:border-zinc-500"
+											type={field.type}
+											placeholder={field.placeholder ?? ''}
+											value={params[field.key] ?? ''}
+											required={field.required}
+											oninput={(e) =>
+												(params[field.key] = (e.currentTarget as HTMLInputElement).value)}
+										/>
+									{/if}
 								</label>
 							{/each}
 						</div>

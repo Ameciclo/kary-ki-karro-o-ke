@@ -324,6 +324,15 @@ export function createPluginContext(): PluginContext | null {
 		setActiveLyrics(which) {
 			setActiveLyrics(which)
 		},
+		downloadText(filename, content, mime = 'text/plain') {
+			const blob = new Blob([content], { type: `${mime};charset=utf-8` })
+			const url = URL.createObjectURL(blob)
+			const anchor = document.createElement('a')
+			anchor.href = url
+			anchor.download = filename
+			anchor.click()
+			URL.revokeObjectURL(url)
+		},
 		notify(message, tone) {
 			toast(message, { icon: tone === 'error' ? '❌' : tone === 'success' ? '✅' : 'ℹ️' })
 		},
