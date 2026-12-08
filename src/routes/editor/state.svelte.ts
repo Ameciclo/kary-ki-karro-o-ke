@@ -441,6 +441,11 @@ export function createPluginContext(): PluginContext | null {
 			await addMediaFile(file)
 			return true
 		},
+		async importAudioFile(file, trackName) {
+			const named = trackName ? new File([file], trackName, { type: file.type }) : file
+			await addMediaFile(named)
+			return true
+		},
 		async readMonoAudio() {
 			const project = editorState.project
 			if (!project) return null
