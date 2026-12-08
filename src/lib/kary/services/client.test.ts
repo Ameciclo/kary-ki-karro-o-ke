@@ -166,4 +166,40 @@ describe('service client', () => {
 		expect(await hashFile(new File(['ki-karro-oke'], 'b.wav'))).toBe(digest)
 		expect(await hashFile(new File(['diferente'], 'c.wav'))).not.toBe(digest)
 	})
+
+	it('error responses surface the server detail message', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(
+				async () =>
+					new Response(JSON.stringify({ detail: 'download não recebe arquivo; use params' }), {
+						status: 400,
+					}),
+			),
+		)
+		await expect(createJob(server, { service: 'download' })).rejects.toThrow(
+			'HTTP 400: download não recebe arquivo; use params',
+		)
+	})
+
+	it('searchSources hits /search and parses the result list', async () => {
+		const fetchMock = vi.fn(async (input: string | URL) => {
+			expect(String(input)).toContain('/search?q=')
+			return jsonResponse({
+				results: [
+					{
+						title: 'Queen - Bicycle Race',
+						channel: 'Queen Official',
+						durationSeconds: 195,
+						url: 'https://youtu.be/x',
+					},
+				],
+			})
+		})
+		vi.stubGlobal('fetch', fetchMock)
+
+		const results = await (await import('./client')).searchSources(server, 'bicycle race queen')
+		expect(results).toHaveLength(1)
+		expect(results[0]).toMatchObject({ title: 'Queen - Bicycle Race', url: 'https://youtu.be/x' })
+	})
 })

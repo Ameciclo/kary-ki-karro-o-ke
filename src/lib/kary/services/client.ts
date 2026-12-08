@@ -19,6 +19,7 @@
 import type {
 	CreateJobRequest,
 	CreateJobResult,
+	DownloadSearchResult,
 	JobInfo,
 	ServerCapabilities,
 	ServiceServer,
@@ -38,8 +39,32 @@ async function requestJson<T>(server: ServiceServer, path: string, init?: Reques
 		...init,
 		headers: { ...authHeaders(server), ...(init?.headers ?? {}) },
 	})
-	if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`.trim())
+	if (!res.ok) throw new Error(await errorMessage(res))
 	return (await res.json()) as T
+}
+
+/** Human-friendly error: prefers the server's `detail` over a bare status. */
+async function errorMessage(res: Response): Promise<string> {
+	try {
+		const body = (await res.json()) as { detail?: unknown }
+		if (typeof body?.detail === 'string') return `HTTP ${res.status}: ${body.detail}`
+	} catch {
+		/* corpo não-JSON */
+	}
+	return `HTTP ${res.status} ${res.statusText}`.trim()
+}
+
+/** Search downloadable sources by term (yt-dlp ytsearch, no download). */
+export async function searchSources(
+	server: ServiceServer,
+	query: string,
+): Promise<DownloadSearchResult[]> {
+	const res = await fetch(`${baseUrl(server)}/search?q=${encodeURIComponent(query)}`, {
+		headers: authHeaders(server),
+	})
+	if (!res.ok) throw new Error(await errorMessage(res))
+	const data = (await res.json()) as { results?: DownloadSearchResult[] }
+	return data.results ?? []
 }
 
 export async function fetchCapabilities(
@@ -53,7 +78,7 @@ export async function fetchCapabilities(
 			headers: authHeaders(server),
 			signal: controller.signal,
 		})
-		if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`.trim())
+		if (!res.ok) throw new Error(await errorMessage(res))
 		return (await res.json()) as ServerCapabilities
 	} finally {
 		clearTimeout(timer)
@@ -115,7 +140,7 @@ export async function cancelJob(server: ServiceServer, jobId: string): Promise<v
 		headers: authHeaders(server),
 	})
 	if (!res.ok && res.status !== 404 && res.status !== 409) {
-		throw new Error(`HTTP ${res.status} ${res.statusText}`.trim())
+		throw new Error(await errorMessage(res))
 	}
 }
 
@@ -129,7 +154,7 @@ export async function fetchJobFile(
 		`${baseUrl(server)}/jobs/${encodeURIComponent(jobId)}/files/${encodeURIComponent(name)}`,
 		{ headers: authHeaders(server) },
 	)
-	if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`.trim())
+	if (!res.ok) throw new Error(await errorMessage(res))
 	return res.blob()
 }
 

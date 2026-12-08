@@ -35,6 +35,7 @@ import {
 	fetchJobFile,
 	hashFile,
 	pollJob,
+	searchSources,
 } from '$lib/kary/services/client'
 import { loadServiceRegistry } from '$lib/kary/services/storage'
 import { SvelteMap } from 'svelte/reactivity'
@@ -394,37 +395,49 @@ export function createPluginContext(): PluginContext | null {
 					'Nenhum servidor cadastrado. Abra "Gerenciar servidores" na aba Plugins e adicione um.',
 				)
 			}
-			const entry =
-				editorState.project?.audio.find((a) => a.enabled) ?? editorState.project?.audio[0]
-			const file = entry ? editorState.mediaFiles.get(entry.path) : null
-			if (!entry || !file) throw new Error('Nenhuma faixa de áudio carregada no projeto.')
 
-			const fileHash = await hashFile(file)
+			// URL/source-based services skip the project's audio file entirely.
+			let file: File | null = null
+			let fileHash: string | undefined
+			if (!options.noAudio) {
+				const entry =
+					editorState.project?.audio.find((a) => a.enabled) ?? editorState.project?.audio[0]
+				file = entry ? (editorState.mediaFiles.get(entry.path) ?? null) : null
+				if (!file) throw new Error('Nenhuma faixa de áudio carregada no projeto.')
+				fileHash = await hashFile(file)
+			}
+
 			const { jobId } = await createJob(server, {
 				service,
 				model: options.model,
 				params: options.params,
-				file,
-				fileHash,
+				...(file ? { file, fileHash } : {}),
 			})
 
 			const toastId = toast.loading(`Enviando para ${server.name} — tarefa ${jobId.slice(0, 8)}…`)
 			let lastPercent = -1
 			try {
-				return await pollJob(server, jobId, {
+				const job = await pollJob(server, jobId, {
 					intervalMs: 1500,
-					onUpdate: (job) => {
-						const percent = job.progress != null ? Math.round(job.progress * 100) : null
+					onUpdate: (job_) => {
+						const percent = job_.progress != null ? Math.round(job_.progress * 100) : null
 						if (percent != null && percent !== lastPercent) {
 							lastPercent = percent
 							toast.loading(`Processando em ${server.name} — ${percent}%`, { id: toastId })
-						} else if (job.state === 'queued' && job.queuedAhead != null) {
-							toast.loading(`Na fila de ${server.name} (${job.queuedAhead} à frente)`, {
+						} else if (job_.state === 'queued' && job_.queuedAhead != null) {
+							toast.loading(`Na fila de ${server.name} (${job_.queuedAhead} à frente)`, {
 								id: toastId,
 							})
 						}
 					},
 				})
+				// A terminal state is not necessarily success — surface it.
+				if (job.state === 'error') {
+					throw new Error(job.error || 'A tarefa falhou no servidor.')
+				}
+				if (job.state === 'cancelled') throw new Error('A tarefa foi cancelada.')
+				toast.success('Concluído no servidor — resultado pronto para importar.', { id: toastId })
+				return job
 			} catch (error) {
 				toast.error(
 					error instanceof Error ? error.message : 'Falha na comunicação com o servidor.',
@@ -432,6 +445,15 @@ export function createPluginContext(): PluginContext | null {
 				)
 				throw error
 			}
+		},
+		async downloadSearch(query) {
+			const server = this.serviceServer('download')
+			if (!server) {
+				throw new Error(
+					'A busca por termo precisa do servidor (yt-dlp). Ligue-o e cadastre em Plugins → servidores.',
+				)
+			}
+			return searchSources(server, query)
 		},
 		async importJobAudio(service, jobId, fileName, trackName) {
 			const server = this.serviceServer(service)

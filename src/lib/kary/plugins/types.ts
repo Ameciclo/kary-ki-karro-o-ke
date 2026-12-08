@@ -7,7 +7,12 @@
  */
 
 import type { ActiveLyrics, AnimationLayer, LineTiming, Project } from '$lib/kary/kary'
-import type { JobInfo, ServerCapabilities, ServiceServer } from '$lib/kary/services/types'
+import type {
+	DownloadSearchResult,
+	JobInfo,
+	ServerCapabilities,
+	ServiceServer,
+} from '$lib/kary/services/types'
 
 export type PluginCategory = 'lyrics' | 'audio' | 'processing' | 'visual'
 
@@ -75,6 +80,8 @@ export interface PluginContext {
 			noAudio?: boolean
 		},
 	): Promise<JobInfo>
+	/** Search downloadable sources by term (server yt-dlp, no download). */
+	downloadSearch(query: string): Promise<DownloadSearchResult[]>
 	/** Download a job result file and import it as a new audio track. */
 	importJobAudio(
 		service: string,

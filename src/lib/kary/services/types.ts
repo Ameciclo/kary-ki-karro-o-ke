@@ -100,3 +100,11 @@ export interface CreateJobResult {
 	/** True when the server answered from cache (same input hash). */
 	reused: boolean
 }
+
+/** One search hit for downloadable audio (server yt-dlp, metadata only). */
+export interface DownloadSearchResult {
+	title: string
+	channel?: string
+	durationSeconds?: number
+	url: string
+}

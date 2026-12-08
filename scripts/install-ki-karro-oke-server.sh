@@ -144,7 +144,12 @@ def register_service(
 # --- Separação vocal (UVR via python-audio-separator) ----------------------
 
 def run_separate(input_path: Path, model: str, params: dict, out: Path, progress: ProgressFn) -> list:
-    from audio_separator import Separator
+    # A API mudou entre versões: ≤0.4x exportava do pacote raiz; ≥0.49 mora em
+    # audio_separator.separator. Aceitamos as duas.
+    try:
+        from audio_separator import Separator
+    except ImportError:
+        from audio_separator.separator import Separator
 
     progress(0.08, "carregando modelo (1ª vez baixa)")
     sep = Separator(
@@ -447,6 +452,38 @@ threading.Thread(target=worker, daemon=True).start()
 @app.get("/health")
 def health() -> dict:
     return {"ok": True}
+
+
+@app.get("/search")
+def search(q: str, authorization: str = Header(default="")) -> dict:
+    """Busca fontes por termo (ytsearch) sem baixar nada — só metadados."""
+    require_token(authorization)
+    if not q.strip():
+        raise HTTPException(status_code=400, detail="q é obrigatório")
+    try:
+        import yt_dlp
+    except ImportError:
+        raise HTTPException(status_code=503, detail="yt-dlp não instalado nesta instalação")
+
+    with yt_dlp.YoutubeDL({"quiet": True, "noplaylist": True, "playlistend": 5}) as ydl:
+        info = ydl.extract_info(f"ytsearch5:{q.strip()}", download=False)
+
+    results = []
+    for entry in info.get("entries") or []:
+        if not entry:
+            continue
+        url = entry.get("webpage_url") or entry.get("url") or entry.get("original_url")
+        if not url:
+            continue
+        results.append(
+            {
+                "title": entry.get("title") or "sem título",
+                "channel": entry.get("uploader") or entry.get("channel"),
+                "durationSeconds": entry.get("duration"),
+                "url": url,
+            }
+        )
+    return {"results": results}
 
 
 @app.get("/capabilities")
