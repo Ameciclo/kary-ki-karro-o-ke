@@ -3,6 +3,7 @@
 	import type { LineTiming } from '$lib/kary/kary'
 	import type { LyricLineNode, SectionNode } from '$lib/kary/lyrics/ast'
 	import { distributeBetweenAnchors } from '$lib/kary/lyrics/distribute'
+	import { recutLinesFromWords } from '$lib/kary/lyrics/recut'
 	import {
 		appSettings,
 		editorState,
@@ -707,6 +708,55 @@
 	}
 
 	// -----------------------------------------------------------------------
+	// Recut line timings from word anchors after Enter-edits in the lyrics
+	// -----------------------------------------------------------------------
+
+	let recutNotice = $state('')
+
+	function canRecut(): boolean {
+		return !!editorState.project?.timing.some((t) => t.wordTimings.length > 0)
+	}
+
+	function handleRecut(): void {
+		const project = editorState.project
+		if (!project) return
+		if (!canRecut()) {
+			recutNotice = 'A sincronia atual não tem tempos por palavra para recortar'
+			return
+		}
+
+		const doc = parsedLyrics()
+		if (!doc) {
+			recutNotice = 'Nenhuma letra para recortar'
+			return
+		}
+		const newLines = doc.nodes
+			.filter((n) => n.type === 'lyric')
+			.map((n) => (n.type === 'lyric' ? n.text : ''))
+
+		const outcome = recutLinesFromWords(project.timing, newLines)
+		if (outcome.timings.length === 0) {
+			recutNotice = 'Nenhuma linha para recortar'
+			return
+		}
+
+		pushUndo()
+		project.timing = outcome.timings
+		markDirty()
+
+		recutNotice =
+			`${outcome.wordAccurate} linha(s) recortadas pelas quebras` +
+			(outcome.untimed > 0
+				? ` — ${outcome.untimed} nova(s) sem tempo (estavam além do trecho sincronizado)`
+				: '')
+		if (fillNoticeTimeout != null) clearTimeout(fillNoticeTimeout)
+		fillNoticeTimeout = setTimeout(() => {
+			recutNotice = ''
+			fillNoticeTimeout = null
+		}, 8000)
+	}
+
+	// -----------------------------------------------------------------------
 	// Clear-all confirmation state
 	// -----------------------------------------------------------------------
 
@@ -799,6 +849,16 @@
 					>
 					{#if distributeNotice}
 						<span class="text-[11px] {accent.clock}">{distributeNotice}</span>
+					{/if}
+					<button
+						class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
+						disabled={!canRecut()}
+						onclick={handleRecut}
+						title="Depois de quebrar linhas com Enter no editor de letras (nas vírgulas, por exemplo), recorta os tempos seguindo suas quebras: cada linha nova ganha o tempo das suas palavras. Requer tempos por palavra (transcrição/alinhamento/LRC com palavras)."
+						>Recortar linhas</button
+					>
+					{#if recutNotice}
+						<span class="text-[11px] {accent.clock}">{recutNotice}</span>
 					{/if}
 					<button
 						class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
