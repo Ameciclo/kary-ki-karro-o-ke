@@ -1,10 +1,12 @@
 import { transcriptionToLyrics, type TranscribeFile } from '$lib/kary/services/results'
+import { resolveAudio, suggestedAudio } from './shared'
 import type { ActiveLyrics, LineTiming } from '$lib/kary/kary'
 import type { KaryPlugin, PluginOption, PluginResult } from '../types'
 
 interface ChooseData {
 	model?: string
 	language?: string
+	audioPath?: string
 	action?: 'apply-original' | 'apply-parody' | 'discard'
 	text?: string
 	timings?: LineTiming[]
@@ -21,22 +23,39 @@ export const transcribePlugin: KaryPlugin = {
 	version: '1.0.0',
 	service: 'transcribe',
 
-	fields: () => [
-		{
-			key: 'language',
-			label: 'Idioma do áudio',
-			type: 'select',
-			defaultValue: 'auto',
-			choices: [
-				{ value: 'auto', label: 'Detectar automaticamente' },
-				{ value: 'pt', label: 'Português' },
-				{ value: 'en', label: 'Inglês' },
-				{ value: 'es', label: 'Espanhol' },
-			],
-		},
-	],
+	fields: (ctx) => {
+		const suggested = suggestedAudio(ctx.project)
+		return [
+			{
+				key: 'audio',
+				label: 'Faixa que vai transcrever',
+				type: 'select' as const,
+				defaultValue: suggested?.path ?? '',
+				choices: ctx.project.audio.map((a) => ({
+					value: a.path,
+					label: `${a.name || a.path}${a.enabled ? '' : ' (desativada)'}`,
+				})),
+			},
+			{
+				key: 'language',
+				label: 'Idioma do áudio',
+				type: 'select' as const,
+				defaultValue: 'auto',
+				choices: [
+					{ value: 'auto', label: 'Detectar automaticamente' },
+					{ value: 'pt', label: 'Português' },
+					{ value: 'en', label: 'Inglês' },
+					{ value: 'es', label: 'Espanhol' },
+				],
+			},
+		]
+	},
 
 	async run(params, ctx): Promise<PluginResult> {
+		const track = resolveAudio(ctx.project, String(params.audio ?? ''))
+		if (!track) {
+			return { kind: 'message', message: 'Nenhuma faixa de áudio no projeto.', tone: 'error' }
+		}
 		const capabilities = await ctx.serviceCapabilities('transcribe')
 		if (!capabilities) {
 			return {
@@ -65,14 +84,14 @@ export const transcribePlugin: KaryPlugin = {
 			]
 				.filter(Boolean)
 				.join(' · '),
-			data: { model: model.id, language } satisfies ChooseData,
+			data: { model: model.id, language, audioPath: track.path } satisfies ChooseData,
 		}))
 
 		return {
 			kind: 'options',
-			title: 'Modelo de transcrição',
+			title: `Modelo de transcrição — “${track.name ?? track.path}”`,
 			options,
-			hint: 'Em CPU, o small é o equilíbrio; o medium é melhor mas mais lento. Envia o áudio (prefere a voz isolada); o texto reconhecido nunca sobrescreve sua letra sem confirmação.',
+			hint: 'Em CPU, o small é o equilíbrio; o medium é melhor mas mais lento. O texto reconhecido nunca sobrescreve sua letra sem confirmação.',
 		}
 	},
 
@@ -102,7 +121,11 @@ export const transcribePlugin: KaryPlugin = {
 		if (data.model) {
 			const jobParams: Record<string, string | number | boolean> = {}
 			if (data.language && data.language !== 'auto') jobParams.language = data.language
-			const job = await ctx.runService('transcribe', { model: data.model, params: jobParams })
+			const job = await ctx.runService('transcribe', {
+				model: data.model,
+				params: jobParams,
+				audioPath: data.audioPath,
+			})
 
 			const raw = await ctx.readJobFile('transcribe', job.id, 'transcribe.json')
 			const conversion = transcriptionToLyrics(JSON.parse(raw) as TranscribeFile)

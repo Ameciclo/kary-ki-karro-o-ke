@@ -78,6 +78,8 @@ export interface PluginContext {
 			params?: Record<string, string | number | boolean>
 			/** Skip sending the project's audio file (URL/source-based services). */
 			noAudio?: boolean
+			/** Project media path of the track to process; suggested default when omitted. */
+			audioPath?: string
 		},
 	): Promise<JobInfo>
 	/** Search downloadable sources by term (server yt-dlp, no download). */

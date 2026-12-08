@@ -401,10 +401,13 @@ export function createPluginContext(): PluginContext | null {
 			let fileHash: string | undefined
 			if (!options.noAudio) {
 				const audio = editorState.project?.audio ?? []
-				// Isolated vocals give much better alignment/transcription;
-				// fall back to the first enabled track (the full song).
+				// The plugin passes the user's pick; otherwise suggest isolated
+				// vocals (better AI input), then the first enabled track.
+				const picked = options.audioPath
+					? audio.find((a) => a.path === options.audioPath)
+					: undefined
 				const vocals = audio.find((a) => a.enabled && /voz|vocals/i.test(a.name ?? ''))
-				const entry = vocals ?? audio.find((a) => a.enabled) ?? audio[0]
+				const entry = picked ?? vocals ?? audio.find((a) => a.enabled) ?? audio[0]
 				file = entry ? (editorState.mediaFiles.get(entry.path) ?? null) : null
 				if (!file) throw new Error('Nenhuma faixa de áudio carregada no projeto.')
 				fileHash = await hashFile(file)

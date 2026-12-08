@@ -1,4 +1,5 @@
 import { parseLyrics } from '$lib/kary/lyrics/parser'
+import { resolveAudio, suggestedAudio } from './shared'
 import { stableTsToTimings, type StableTsDict } from '$lib/kary/services/results'
 import type { LineTiming } from '$lib/kary/kary'
 import type { KaryPlugin, PluginOption, PluginResult } from '../types'
@@ -6,6 +7,7 @@ import type { KaryPlugin, PluginOption, PluginResult } from '../types'
 interface ChooseData {
 	model?: string
 	language?: string
+	audioPath?: string
 	action?: 'apply' | 'discard'
 	timings?: LineTiming[]
 	raw?: string
@@ -31,23 +33,40 @@ export const alignLyricsPlugin: KaryPlugin = {
 	version: '1.0.0',
 	service: 'align',
 
-	fields: () => [
-		{
-			key: 'language',
-			label: 'Idioma da letra',
-			type: 'select',
-			defaultValue: 'pt',
-			choices: [
-				{ value: 'pt', label: 'Português' },
-				{ value: 'en', label: 'Inglês' },
-				{ value: 'es', label: 'Espanhol' },
-			],
-		},
-	],
+	fields: (ctx) => {
+		const suggested = suggestedAudio(ctx.project)
+		return [
+			{
+				key: 'audio',
+				label: 'Faixa que vai alinhar',
+				type: 'select' as const,
+				defaultValue: suggested?.path ?? '',
+				choices: ctx.project.audio.map((a) => ({
+					value: a.path,
+					label: `${a.name || a.path}${a.enabled ? '' : ' (desativada)'}`,
+				})),
+			},
+			{
+				key: 'language',
+				label: 'Idioma da letra',
+				type: 'select' as const,
+				defaultValue: 'pt',
+				choices: [
+					{ value: 'pt', label: 'Português' },
+					{ value: 'en', label: 'Inglês' },
+					{ value: 'es', label: 'Espanhol' },
+				],
+			},
+		]
+	},
 
 	async run(params, ctx): Promise<PluginResult> {
 		const lines = activeLyricLines(ctx)
 		const language = String(params.language ?? 'pt')
+		const track = resolveAudio(ctx.project, String(params.audio ?? ''))
+		if (!track) {
+			return { kind: 'message', message: 'Nenhuma faixa de áudio no projeto.', tone: 'error' }
+		}
 		if (lines.length === 0) {
 			return {
 				kind: 'message',
@@ -83,7 +102,7 @@ export const alignLyricsPlugin: KaryPlugin = {
 			]
 				.filter(Boolean)
 				.join(' · '),
-			data: { model: model.id, language } satisfies ChooseData,
+			data: { model: model.id, language, audioPath: track.path } satisfies ChooseData,
 		}))
 
 		return {
@@ -120,6 +139,7 @@ export const alignLyricsPlugin: KaryPlugin = {
 			const job = await ctx.runService('align', {
 				model: data.model,
 				params: { text: lines.join('\n'), language },
+				audioPath: data.audioPath,
 			})
 			const raw = await ctx.readJobFile('align', job.id, 'align.json')
 			const conversion = stableTsToTimings(JSON.parse(raw) as StableTsDict)

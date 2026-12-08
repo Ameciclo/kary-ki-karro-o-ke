@@ -1,3 +1,4 @@
+import { resolveAudio, suggestedAudio } from './shared'
 import type { JobInfo } from '$lib/kary/services/types'
 import type { KaryPlugin, PluginOption, PluginResult } from '../types'
 
@@ -15,6 +16,7 @@ function formatBytes(bytes?: number): string {
 
 interface ChooseData {
 	model?: string
+	audioPath?: string
 	action?: 'both' | 'vocals' | 'instrumental' | 'skip'
 	jobId?: string
 }
@@ -28,7 +30,25 @@ export const separateVoicePlugin: KaryPlugin = {
 	version: '1.0.0',
 	service: 'separate',
 
-	async run(_params, ctx): Promise<PluginResult> {
+	fields: (ctx) => {
+		const suggested = suggestedAudio(ctx.project)
+		return [
+			{
+				key: 'audio',
+				label: 'Faixa que vai separar',
+				type: 'select' as const,
+				defaultValue: suggested?.path ?? '',
+				choices: ctx.project.audio.map((a) => ({
+					value: a.path,
+					label: `${a.name || a.path}${a.enabled ? '' : ' (desativada)'}`,
+				})),
+			},
+		]
+	},
+
+	async run(params, ctx): Promise<PluginResult> {
+		// A faixa é pré-selecionada (a sugerida), mas o seletor permite trocar.
+		const track = resolveAudio(ctx.project, String(params.audio ?? ''))
 		const capabilities = await ctx.serviceCapabilities('separate')
 		if (!capabilities) {
 			return {
@@ -59,15 +79,15 @@ export const separateVoicePlugin: KaryPlugin = {
 			]
 				.filter(Boolean)
 				.join(' · '),
-			detail: 'Envia o áudio ativo do projeto; nada sai da sua rede além disso.',
-			data: { model: model.id } satisfies ChooseData,
+			detail: `Vai separar: “${track?.name ?? 'a faixa escolhida'}”. Nada sai da sua rede além disso.`,
+			data: { model: model.id, audioPath: track?.path } satisfies ChooseData,
 		}))
 
 		return {
 			kind: 'options',
 			title: 'Modelo de separação',
 			options,
-			hint: 'O mesmo áudio (mesmo hash) não é reprocessado: o servidor reaproveita resultados anteriores. Após concluir, você escolhe importar as faixas.',
+			hint: `Separando “${track?.name ?? '—'}”. O mesmo áudio (mesmo hash) não é reprocessado: o servidor reaproveita resultados anteriores.`,
 		}
 	},
 
@@ -76,7 +96,10 @@ export const separateVoicePlugin: KaryPlugin = {
 
 		// Phase 1: a model was picked — run the job on the server.
 		if (data.model) {
-			const job = await ctx.runService('separate', { model: data.model })
+			const job = await ctx.runService('separate', {
+				model: data.model,
+				audioPath: data.audioPath,
+			})
 			return {
 				kind: 'options',
 				title: 'Separação concluída — importar para o projeto?',
