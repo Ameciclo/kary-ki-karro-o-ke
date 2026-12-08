@@ -45,8 +45,44 @@ export interface LineDiff {
 	lineMap: Map<number, number>
 	/** old ordinals matched via positional pairing (text may differ). */
 	substituted: Set<number>
+	/** old ordinals that were SPLIT into a run of new lines (Enter at a comma):
+	 *  old ordinal → inclusive 0-based end index of the new-line run. The run
+	 *  starts at lineMap.get(old) - 1. Concatenated tokens match exactly. */
+	splitRuns: Map<number, number>
 	/** old ordinals with no counterpart in the new document. */
 	removedOrdinals: number[]
+}
+
+/** Match token: punctuation stripped, case kept — splits are the user's own
+ *  words re-flowed, so a case change should stay a substitution, not a split. */
+function tokens(text: string): string[] {
+	return text
+		.replace(/[^\p{L}\p{N}\s]/gu, ' ')
+		.split(/\s+/)
+		.filter(Boolean)
+}
+
+/** Longest run of new lines whose concatenated tokens equal the old line's. */
+function trySplitRun(
+	oldText: string,
+	newArr: string[],
+	newFrom: number,
+	newEnd: number,
+): number | null {
+	const target = tokens(oldText)
+	if (target.length === 0) return null
+	const acc: string[] = []
+	for (let ni = newFrom; ni < newEnd; ni++) {
+		acc.push(...tokens(newArr[ni]))
+		if (acc.length === target.length) {
+			for (let k = 0; k < target.length; k++) {
+				if (acc[k] !== target[k]) return null
+			}
+			return ni
+		}
+		if (acc.length > target.length) return null
+	}
+	return null
 }
 
 /**
@@ -86,22 +122,34 @@ export function diffLines(oldArr: string[], newArr: string[]): LineDiff {
 
 	const lineMap = new Map<number, number>()
 	const substituted = new Set<number>()
+	const splitRuns = new Map<number, number>()
 	const removedOrdinals: number[] = []
 
 	// Walk anchors, pairing the gap between each consecutive pair of anchors.
+	// Inside a gap, an old line may have been SPLIT into a run of new lines
+	// (Enter at a comma): match by token concatenation before falling back to
+	// positional pairing.
 	let prevOld = 0
 	let prevNew = 0
 	const handleGap = (oldStart: number, oldEnd: number, newStart: number, newEnd: number) => {
-		const oldGap = oldEnd - oldStart
-		const newGap = newEnd - newStart
-		const paired = Math.min(oldGap, newGap)
-		for (let k = 0; k < paired; k++) {
-			const oldOrd = oldStart + k + 1
-			const newOrd = newStart + k + 1
-			lineMap.set(oldOrd, newOrd)
-			substituted.add(oldOrd)
+		let oi = oldStart
+		let ni = newStart
+		while (oi < oldEnd && ni < newEnd) {
+			const runEnd = trySplitRun(oldArr[oi], newArr, ni, newEnd)
+			if (runEnd != null) {
+				lineMap.set(oi + 1, ni + 1)
+				splitRuns.set(oi + 1, runEnd)
+				oi++
+				ni = runEnd + 1
+				continue
+			}
+			// Positional substitution fallback.
+			lineMap.set(oi + 1, ni + 1)
+			substituted.add(oi + 1)
+			oi++
+			ni++
 		}
-		for (let k = paired; k < oldGap; k++) removedOrdinals.push(oldStart + k + 1)
+		for (; oi < oldEnd; oi++) removedOrdinals.push(oi + 1)
 		// Leftover new lines (newStart+paired .. newEnd) stay untimed — no action.
 	}
 
@@ -113,7 +161,7 @@ export function diffLines(oldArr: string[], newArr: string[]): LineDiff {
 	}
 	handleGap(prevOld, n, prevNew, m)
 
-	return { lineMap, substituted, removedOrdinals }
+	return { lineMap, substituted, splitRuns, removedOrdinals }
 }
 
 // ---------------------------------------------------------------------------
@@ -169,9 +217,11 @@ export function reconcile(
 ): ReconcileResult {
 	const oldLines = extractLyricLines(oldNodes)
 	const newLines = extractLyricLines(newNodes)
-	const { lineMap, substituted, removedOrdinals } = diffLines(oldLines, newLines)
+	const { lineMap, substituted, splitRuns, removedOrdinals } = diffLines(oldLines, newLines)
 
 	// 1. Remap surviving line timings; park removed ones in the tombstone.
+	//    Splits distribute one old timing across the run of new lines, slicing
+	//    the word anchors positionally (a line break only re-groups words).
 	const newTiming: LineTiming[] = []
 	const covered = new Set<number>()
 	const removedSet = new Set(removedOrdinals)
@@ -185,6 +235,59 @@ export function reconcile(
 			// ordinal beyond the document) is dropped silently.
 			continue
 		}
+
+		const runEnd = splitRuns.get(t.lineIndex)
+		if (runEnd != null) {
+			const counts = newLines.slice(target - 1, runEnd + 1).map((text) => wordCount(text))
+			const total = counts.reduce((a, b) => a + b, 0)
+
+			if (t.wordTimings.length === total && total > 0) {
+				// Word anchors: each new line takes its own words' times.
+				const round3 = (v: number) => Math.round(v * 1000) / 1000
+				let cursor = 0
+				for (let idx = 0; idx < counts.length; idx++) {
+					const count = counts[idx]
+					const slice = t.wordTimings.slice(cursor, cursor + count)
+					const first = slice[0]
+					const last = slice[count - 1]
+					const lineStart = t.start + first.offset
+					let end: number | undefined =
+						last?.duration != null ? t.start + last.offset + last.duration : undefined
+					if (end == null && t.wordTimings[cursor + count]) {
+						end = t.start + t.wordTimings[cursor + count].offset
+					}
+					newTiming.push({
+						lineIndex: target + idx,
+						start: round3(lineStart),
+						...(end != null && end - lineStart > 0 ? { duration: round3(end - lineStart) } : {}),
+						wordTimings: slice.map((w) => ({
+							offset: round3(w.offset - first.offset),
+							...(w.duration != null ? { duration: round3(w.duration) } : {}),
+						})),
+					})
+					covered.add(target + idx)
+					cursor += count
+				}
+			} else {
+				// No word anchors: share the old window proportionally by words.
+				const span = t.duration ?? 0
+				let cursorTime = t.start
+				for (let idx = 0; idx < counts.length; idx++) {
+					const share =
+						idx === counts.length - 1 ? t.start + span - cursorTime : (span * counts[idx]) / total
+					newTiming.push({
+						lineIndex: target + idx,
+						start: cursorTime,
+						...(share > 0 ? { duration: share } : {}),
+						wordTimings: [],
+					})
+					covered.add(target + idx)
+					cursorTime += share
+				}
+			}
+			continue
+		}
+
 		let wordTimings = t.wordTimings
 		if (substituted.has(t.lineIndex)) {
 			const oldText = oldLines[t.lineIndex - 1] ?? ''

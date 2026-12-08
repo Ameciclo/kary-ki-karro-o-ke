@@ -43,6 +43,97 @@ describe('diffLines', () => {
 		expect(d.substituted.has(2)).toBe(true)
 		expect(d.removedOrdinals).toEqual([])
 	})
+
+	it('detects a line split at a comma as a run of new lines', () => {
+		const old = ['Diga seu doutor novidades, já faz tempo que eu espero mais chamada do senhor.']
+		const split = [
+			'Diga seu doutor novidades,',
+			'já faz tempo que eu espero mais chamada do senhor.',
+		]
+		const d = diffLines(old, split)
+		expect(d.lineMap.get(1)).toBe(1)
+		expect([...d.splitRuns.entries()]).toEqual([[1, 1]])
+		expect(d.substituted.size).toBe(0)
+	})
+})
+
+describe('reconcile — splits (Enter at the commas)', () => {
+	// The transcribe flow: whisper lines are long (split by singer pauses);
+	// the user presses Enter at commas and the sync must follow.
+	// 14 words × 0.4s each, matching the sentence below.
+	const wordTimings = Array.from({ length: 14 }, (_, i) => ({
+		offset: i * 0.4,
+		duration: 0.4,
+	}))
+	const longTiming: LineTiming = {
+		lineIndex: 1,
+		start: 10,
+		duration: 5.6,
+		wordTimings,
+	}
+
+	it('distributes word-anchored times across the new lines', () => {
+		const oldText = 'Diga seu doutor novidades, já faz tempo que eu espero mais chamada do senhor.'
+		const newText = 'Diga seu doutor novidades,\njá faz tempo que eu espero mais chamada do senhor.'
+		const { timing } = run(oldText, newText, [longTiming])
+
+		expect(timing).toHaveLength(2)
+		const [first, second] = [...timing].sort((a, b) => a.lineIndex - b.lineIndex)
+		expect(first).toMatchObject({ lineIndex: 1, start: 10, duration: 1.6 })
+		expect(first.wordTimings).toHaveLength(4)
+		expect(first.wordTimings[0]).toMatchObject({ offset: 0, duration: 0.4 })
+		expect(second).toMatchObject({ lineIndex: 2, start: 11.6, duration: 4 })
+		expect(second.wordTimings).toHaveLength(10)
+		expect(second.wordTimings[0]).toMatchObject({ offset: 0, duration: 0.4 })
+	})
+
+	it('handles many splits at once across a whole transcription', () => {
+		const line = (i: number, start: number): LineTiming => ({
+			lineIndex: i,
+			start,
+			duration: 4.8,
+			wordTimings: Array.from({ length: 12 }, (_, k) => ({
+				offset: k * 0.4,
+				duration: 0.4,
+			})),
+		})
+		const oldText = [
+			'um dois tres quatro, cinco seis sete oito nove dez onze doze',
+			'treze quatorze quinze, dezesseis dezessete dezoito dezenove vinte',
+		].join('\n')
+		const newText = [
+			'um dois tres quatro',
+			'cinco seis sete oito nove dez onze doze',
+			'treze quatorze quinze',
+			'dezesseis dezessete dezoito dezenove vinte',
+		].join('\n')
+		const { timing } = run(oldText, newText, [line(1, 10), line(2, 20)])
+
+		expect(timing).toHaveLength(4)
+		const starts = [...timing].sort((a, b) => a.lineIndex - b.lineIndex).map((t) => t.start)
+		expect(starts[0]).toBe(10)
+		expect(starts[2]).toBe(20)
+	})
+
+	it('shares the window proportionally when word anchors do not cover the words', () => {
+		// Whisper sometimes drops a word anchor: counts mismatch → proportional.
+		const partialAnchors: LineTiming = {
+			lineIndex: 1,
+			start: 10,
+			duration: 6,
+			wordTimings: [{ offset: 0, duration: 0.4 }], // 1 anchor, 8 words
+		}
+		const oldText = 'a b c d, e f g h'
+		const newText = 'a b c d\ne f g h'
+		const { timing } = run(oldText, newText, [partialAnchors])
+
+		expect(timing).toHaveLength(2)
+		const [first, second] = [...timing].sort((a, b) => a.lineIndex - b.lineIndex)
+		expect(first.start).toBe(10)
+		expect(first.duration).toBe(3)
+		expect(second.start).toBe(13)
+		expect(second.duration).toBe(3)
+	})
 })
 
 describe('reconcile — line timings', () => {
