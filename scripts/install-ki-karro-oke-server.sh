@@ -144,20 +144,22 @@ def register_service(
 # --- Separação vocal (UVR via python-audio-separator) ----------------------
 
 def run_separate(input_path: Path, model: str, params: dict, out: Path, progress: ProgressFn) -> list:
-    # A API mudou entre versões: ≤0.4x exportava do pacote raiz; ≥0.49 mora em
-    # audio_separator.separator. Aceitamos as duas.
+    # A API mudou entre versões: ≤0.4x exportava do pacote raiz e recebia
+    # `model_filename` no construtor; ≥0.49 mora em audio_separator.separator e
+    # o modelo é escolhido em load_model(). Aceitamos as duas formas.
     try:
-        from audio_separator import Separator
-    except ImportError:
+        from audio_separator import Separator as _OldSeparator
+        sep = _OldSeparator(
+            model_filename=model,
+            model_file_dir=str(MODELS / "uvr"),
+            output_dir=str(out),
+        )
+    except (ImportError, TypeError):
         from audio_separator.separator import Separator
 
-    progress(0.08, "carregando modelo (1ª vez baixa)")
-    sep = Separator(
-        model_filename=model,
-        model_file_dir=str(MODELS / "uvr"),
-        output_dir=str(out),
-    )
-    sep.load_model()
+        sep = Separator(model_file_dir=str(MODELS / "uvr"), output_dir=str(out))
+        sep.load_model(model)
+
     progress(0.35, "separando")
     produced = sep.separate(str(input_path))
     if not produced:
@@ -216,7 +218,9 @@ def run_align(input_path: Path, model: str, params: dict, out: Path, progress: P
     st_model = _align_model_cache[model]
 
     progress(0.4, "alinhando letra ao áudio")
-    result = st_model.align(str(input_path), text, language=language)
+    # original_split preserva as quebras de linha da letra fornecida:
+    # cada linha do usuário vira exatamente um segmento no resultado.
+    result = st_model.align(str(input_path), text, language=language, original_split=True)
     if result is None:
         raise RuntimeError("alinhamento falhou — verifique se a letra corresponde ao áudio")
 

@@ -4,6 +4,8 @@ import { lrclibPlugin } from './lyrics/lrclib'
 import { detectBpmPlugin } from './audio/detect-bpm'
 import { separateVoicePlugin } from './audio/separate-voice'
 import { downloadMusicPlugin } from './audio/download-music'
+import { alignLyricsPlugin } from './audio/align-lyrics'
+import { transcribePlugin } from './audio/transcribe'
 import { animatedBackgroundsPlugin } from './visual/animated-backgrounds'
 import type { KaryPlugin, PluginCategory } from './types'
 
@@ -18,6 +20,8 @@ export const plugins: KaryPlugin[] = [
 	detectBpmPlugin,
 	separateVoicePlugin,
 	downloadMusicPlugin,
+	alignLyricsPlugin,
+	transcribePlugin,
 	animatedBackgroundsPlugin,
 ]
 

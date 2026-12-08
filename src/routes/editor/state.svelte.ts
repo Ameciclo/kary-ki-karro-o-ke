@@ -400,8 +400,11 @@ export function createPluginContext(): PluginContext | null {
 			let file: File | null = null
 			let fileHash: string | undefined
 			if (!options.noAudio) {
-				const entry =
-					editorState.project?.audio.find((a) => a.enabled) ?? editorState.project?.audio[0]
+				const audio = editorState.project?.audio ?? []
+				// Isolated vocals give much better alignment/transcription;
+				// fall back to the first enabled track (the full song).
+				const vocals = audio.find((a) => a.enabled && /voz|vocals/i.test(a.name ?? ''))
+				const entry = vocals ?? audio.find((a) => a.enabled) ?? audio[0]
 				file = entry ? (editorState.mediaFiles.get(entry.path) ?? null) : null
 				if (!file) throw new Error('Nenhuma faixa de áudio carregada no projeto.')
 				fileHash = await hashFile(file)
@@ -454,6 +457,12 @@ export function createPluginContext(): PluginContext | null {
 				)
 			}
 			return searchSources(server, query)
+		},
+		async readJobFile(service, jobId, fileName) {
+			const server = this.serviceServer(service)
+			if (!server) throw new Error('Nenhum servidor cadastrado.')
+			const blob = await fetchJobFile(server, jobId, fileName)
+			return blob.text()
 		},
 		async importJobAudio(service, jobId, fileName, trackName) {
 			const server = this.serviceServer(service)

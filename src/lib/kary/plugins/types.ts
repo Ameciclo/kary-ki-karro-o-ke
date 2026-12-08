@@ -82,6 +82,8 @@ export interface PluginContext {
 	): Promise<JobInfo>
 	/** Search downloadable sources by term (server yt-dlp, no download). */
 	downloadSearch(query: string): Promise<DownloadSearchResult[]>
+	/** Read a job result file as text (align.json, transcribe.json...). */
+	readJobFile(service: string, jobId: string, fileName: string): Promise<string>
 	/** Download a job result file and import it as a new audio track. */
 	importJobAudio(
 		service: string,
