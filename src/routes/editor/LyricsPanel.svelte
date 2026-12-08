@@ -1,5 +1,6 @@
 <script lang="ts">
 	import MonacoEditor from '$lib/components/MonacoEditor.svelte'
+	import { breakLongLines } from '$lib/kary/lyrics/break-lines'
 	import { countLineSyllables } from '$lib/kary/lyrics/syllables'
 	import { expandRepeats } from '$lib/kary/lyrics/repeats'
 	import { parseLyrics } from '$lib/kary/lyrics/parser'
@@ -119,7 +120,27 @@
 			updateLyricsVersion(which, result.text)
 			expandNotice = `Expandido na ${which === 'parody' ? 'paródia' : 'original'}: ${result.headers} cabeçalho(s) e ${result.lines} linha(s) — as novas ocorrências ficam sem tempo; copie/cole a sincronia do trecho original`
 		}
+		publishExpandNotice()
+	}
 
+	/** Break too-long lines at commas/periods; the split-aware reconcile
+	 *  redistributes the timings (and word anchors) across the new lines. */
+	function handleBreakLines(which: 'original' | 'parody'): void {
+		const project = editorState.project
+		if (!project) return
+
+		const current = which === 'parody' ? project.parodyLyrics : project.lyrics
+		const result = breakLongLines(current)
+		if (result.broken === 0) {
+			expandNotice = 'Nenhuma linha longa com pontuação para quebrar'
+		} else {
+			updateLyricsVersion(which, result.text)
+			expandNotice = `${result.broken} linha(s) quebrada(s) nas pontuações — a sincronia foi redistribuída pelas palavras (confira na aba Sincronia)`
+		}
+		publishExpandNotice()
+	}
+
+	function publishExpandNotice(): void {
 		if (expandNoticeTimeout != null) clearTimeout(expandNoticeTimeout)
 		expandNoticeTimeout = setTimeout(() => {
 			expandNotice = ''
@@ -219,6 +240,12 @@
 						</span>
 						<button
 							class="ml-auto cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+							onclick={() => handleBreakLines('original')}
+							title="Quebra automaticamente as linhas longas nas pontuações (vírgulas, pontos…) — a sincronia é redistribuída pelas palavras. Resolve o aviso do painel de Problemas de frase que não cabe no canvas."
+							>Quebrar linhas</button
+						>
+						<button
+							class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
 							onclick={() => handleExpandRepeats('original')}
 							title="Expande marcações de repetição ([Refrão 2x] ou linha (2x)) em linhas separadas — uma ocorrência por vez, para sincronizar cada repetição"
 							>Expandir Nx</button
@@ -243,6 +270,12 @@
 				<div class="flex min-h-0 min-w-0 flex-col">
 					<div class="flex items-center px-3 py-1.5 text-xs">
 						<span class="font-medium text-pink-300">Paródia</span>
+						<button
+							class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+							onclick={() => handleBreakLines('parody')}
+							title="Quebra automaticamente as linhas longas nas pontuações (vírgulas, pontos…) — a sincronia é redistribuída pelas palavras."
+							>Quebrar linhas</button
+						>
 						<button
 							class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 {showDelta
 								? ''
