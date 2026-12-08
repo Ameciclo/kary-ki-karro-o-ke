@@ -9,18 +9,19 @@
 		type ServiceRegistry,
 	} from '$lib/kary/services/storage'
 	import ServersManager from './ServersManager.svelte'
+	import { pluginsUi } from './plugins-panel-state.svelte'
 
 	let selectedId = $state(plugins[0]?.id ?? '')
 	let params = $state<Record<string, PluginValue>>({})
-	let pendingOptions = $state<{
-		plugin: KaryPlugin
-		result: Extract<PluginResult, { kind: 'options' }>
-	} | null>(null)
-	let busy = $state(false)
-	let message = $state<{ text: string; tone: 'info' | 'success' | 'error' } | null>(null)
 	let fileInput: HTMLInputElement | undefined = $state()
 	let serversOpen = $state(false)
 	let registry = $state<ServiceRegistry>(loadServiceRegistry())
+
+	// Lives in module state: survives switching tabs mid-job (options and
+	// messages are restored when the panel comes back).
+	const pendingOptions = $derived(pluginsUi.pending)
+	const busy = $derived(pluginsUi.busy)
+	const message = $derived(pluginsUi.message)
 
 	function persistRegistry(): void {
 		saveServiceRegistry($state.snapshot(registry))
@@ -59,10 +60,13 @@
 	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
 
 	onMount(() => {
-		resetParams()
+		// Returning to the panel mid-flow: bring back the plugin that was
+		// waiting on the user (its options are in module state).
+		if (pluginsUi.pending) selectedId = pluginsUi.pending.plugin.id
+		resetParams({ keepPending: !!pluginsUi.pending })
 	})
 
-	function resetParams() {
+	function resetParams(options: { keepPending?: boolean } = {}) {
 		const next: Record<string, PluginValue> = {}
 		const ctx = createPluginContext()
 		if (selected && ctx) {
@@ -71,8 +75,10 @@
 			}
 		}
 		params = next
-		pendingOptions = null
-		message = null
+		if (!options.keepPending) {
+			pluginsUi.pending = null
+			pluginsUi.message = null
+		}
 	}
 
 	function selectPlugin(id: string) {
@@ -82,41 +88,47 @@
 
 	async function handleResult(result: PluginResult) {
 		if (result.kind === 'options') {
-			pendingOptions = { plugin: selected!, result }
-			message = null
+			pluginsUi.pending = { plugin: selected!, result }
+			pluginsUi.message = null
 			return
 		}
-		pendingOptions = null
-		message = { text: result.message, tone: result.tone ?? 'info' }
-		if (message.tone === 'error') console.warn('[plugin]', result.message)
+		pluginsUi.pending = null
+		pluginsUi.message = { text: result.message, tone: result.tone ?? 'info' }
+		if (pluginsUi.message.tone === 'error') console.warn('[plugin]', result.message)
 	}
 
 	async function execute(file?: File) {
 		if (!selected || busy) return
-		busy = true
-		message = null
+		pluginsUi.busy = true
+		pluginsUi.message = null
 		try {
 			const result = await runPluginUpdate((ctx) => selected!.run({ ...params }, ctx, file))
 			await handleResult(result)
 		} catch (error) {
-			message = { text: error instanceof Error ? error.message : String(error), tone: 'error' }
+			pluginsUi.message = {
+				text: error instanceof Error ? error.message : String(error),
+				tone: 'error',
+			}
 		} finally {
-			busy = false
+			pluginsUi.busy = false
 			if (fileInput) fileInput.value = ''
 		}
 	}
 
 	async function choose(option: PluginOption) {
 		if (!pendingOptions || busy) return
-		busy = true
-		message = null
+		pluginsUi.busy = true
+		pluginsUi.message = null
 		try {
 			const result = await runPluginUpdate((ctx) => pendingOptions!.plugin.choose!(option, ctx))
 			await handleResult(result)
 		} catch (error) {
-			message = { text: error instanceof Error ? error.message : String(error), tone: 'error' }
+			pluginsUi.message = {
+				text: error instanceof Error ? error.message : String(error),
+				tone: 'error',
+			}
 		} finally {
-			busy = false
+			pluginsUi.busy = false
 		}
 	}
 </script>
@@ -218,7 +230,7 @@
 							<div class="text-xs font-medium text-zinc-300">{pendingOptions.result.title}</div>
 							<button
 								class="cursor-pointer text-xs text-zinc-500 hover:text-zinc-200"
-								onclick={() => (pendingOptions = null)}
+								onclick={() => (pluginsUi.pending = null)}
 							>
 								{t('Cancelar', 'Cancel')}
 							</button>
@@ -308,6 +320,22 @@
 							</button>
 						</div>
 					{/if}
+				{/if}
+
+				{#if busy}
+					<div class="mt-4 rounded border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+						{t(
+							'Executando no servidor — não feche esta aba/página até terminar. (Você pode trocar de aba aqui dentro; o resultado aparece quando voltar.)',
+							'Running on the server — do not close this tab/page until it finishes. (You can switch tabs inside the editor; the result will be here when you come back.)',
+						)}
+					</div>
+				{:else if selected?.service}
+					<div class="mt-4 rounded border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-[11px] text-zinc-500">
+						{t(
+							'Este plugin usa o servidor local. Durante a execução, não feche a página; você pode trocar de aba no editor e voltar aqui para ver o resultado.',
+							'This plugin uses the local server. While it runs, do not close the page; you can switch editor tabs and come back here to see the result.',
+						)}
+					</div>
 				{/if}
 
 				{#if message}

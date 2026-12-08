@@ -16,7 +16,9 @@
 			aria-checked={parodyMode}
 			class="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 font-medium transition-colors
 				{parodyMode
-				? 'bg-pink-900/50 text-pink-100 ring-1 ring-pink-700/70 ring-inset'
+				? active === 'parody'
+					? 'bg-pink-900/50 text-pink-100 ring-1 ring-pink-700/70 ring-inset'
+					: 'bg-sky-900/50 text-sky-100 ring-1 ring-sky-700/70 ring-inset'
 				: 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'}"
 			onclick={() => setParodyMode(!parodyMode)}
 			title={t(
@@ -24,7 +26,10 @@
 				'Enables the second lyrics version, diagnostics and the active-version switch',
 			)}
 		>
-			<span class="h-1.5 w-1.5 rounded-full {parodyMode ? 'bg-pink-400' : 'bg-zinc-600'}"></span>
+			<span
+				class="h-1.5 w-1.5 rounded-full
+					{parodyMode ? (active === 'parody' ? 'bg-pink-400' : 'bg-sky-400') : 'bg-zinc-600'}"
+			></span>
 			{parodyMode ? t('Modo paródia ativo', 'Parody mode on') : t('Modo paródia', 'Parody mode')}
 		</button>
 

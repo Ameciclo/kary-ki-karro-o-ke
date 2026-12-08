@@ -12,6 +12,8 @@
 		updateLyricsVersion,
 	} from './state.svelte'
 
+	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
 	let showOriginal = $state(true)
 	let showParody = $state(true)
 	let showDelta = $state(true)
@@ -114,11 +116,15 @@
 
 		const current = which === 'parody' ? project.parodyLyrics : project.lyrics
 		const result = expandRepeats(current)
+		const versionName = which === 'parody' ? t('paródia', 'parody') : t('original', 'original')
 		if (result.headers === 0 && result.lines === 0) {
-			expandNotice = 'Nenhuma marcação Nx encontrada (use [Refrão 2x] ou linha (2x))'
+			expandNotice = t('Nenhuma marcação Nx encontrada (use [Refrão 2x] ou linha (2x))', 'No Nx marker found (use [Chorus 2x] or line (2x))')
 		} else {
 			updateLyricsVersion(which, result.text)
-			expandNotice = `Expandido na ${which === 'parody' ? 'paródia' : 'original'}: ${result.headers} cabeçalho(s) e ${result.lines} linha(s) — as novas ocorrências ficam sem tempo; copie/cole a sincronia do trecho original`
+			expandNotice = t(
+				`Expandido na ${versionName}: ${result.headers} cabeçalho(s) e ${result.lines} linha(s) — as novas ocorrências ficam sem tempo; copie/cole a sincronia do trecho original`,
+				`Expanded in ${versionName}: ${result.headers} header(s) and ${result.lines} line(s) — new occurrences have no timing; copy/paste timing from the original section`,
+			)
 		}
 		publishExpandNotice()
 	}
@@ -132,10 +138,13 @@
 		const current = which === 'parody' ? project.parodyLyrics : project.lyrics
 		const result = breakLongLines(current)
 		if (result.broken === 0) {
-			expandNotice = 'Nenhuma linha longa com pontuação para quebrar'
+			expandNotice = t('Nenhuma linha longa com pontuação para quebrar', 'No long line with punctuation to break')
 		} else {
 			updateLyricsVersion(which, result.text)
-			expandNotice = `${result.broken} linha(s) quebrada(s) nas pontuações — a sincronia foi redistribuída pelas palavras (confira na aba Sincronia)`
+			expandNotice = t(
+				`${result.broken} linha(s) quebrada(s) nas pontuações — a sincronia foi redistribuída pelas palavras (confira na aba Sincronia)`,
+				`${result.broken} line(s) broken at punctuation — timing was redistributed across words (check the Timing tab)`,
+			)
 		}
 		publishExpandNotice()
 	}
@@ -156,15 +165,15 @@
 				class="flex flex-wrap items-center gap-2 border-b border-pink-900/60 bg-pink-950/10 px-3 py-2 text-xs"
 			>
 				<label class="flex items-center gap-1 text-zinc-300"
-					><input type="checkbox" bind:checked={showOriginal} /> Mostrar original</label
+					><input type="checkbox" bind:checked={showOriginal} /> {t('Mostrar original', 'Show original')}</label
 				>
 				<label class="flex items-center gap-1 text-zinc-300"
-					><input type="checkbox" bind:checked={showParody} /> Mostrar paródia</label
+					><input type="checkbox" bind:checked={showParody} /> {t('Mostrar paródia', 'Show parody')}</label
 				>
 				<label
 					class="flex items-center gap-1 text-zinc-300"
 					title="Rola os dois editores juntos para ver as mesmas linhas lado a lado"
-					><input type="checkbox" bind:checked={syncScroll} /> Rolagem sincronizada</label
+					><input type="checkbox" bind:checked={syncScroll} /> {t('Rolagem sincronizada', 'Sync scroll')}</label
 				>
 				<label
 					class="flex items-center gap-1 text-zinc-300"
@@ -241,14 +250,14 @@
 						<button
 							class="ml-auto cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
 							onclick={() => handleBreakLines('original')}
-							title="Quebra automaticamente as linhas longas nas pontuações (vírgulas, pontos…) — a sincronia é redistribuída pelas palavras. Resolve o aviso do painel de Problemas de frase que não cabe no canvas."
-							>Quebrar linhas</button
+							title={t('Quebra automaticamente as linhas longas nas pontuações (vírgulas, pontos…) — a sincronia é redistribuída pelas palavras. Resolve o aviso do painel de Problemas de frase que não cabe no canvas.', 'Automatically breaks long lines at punctuation (commas, periods…) — timing is redistributed across words. Fixes the Problems panel warning for lines that overflow the canvas.')}
+							>{t('Quebrar linhas', 'Break lines')}</button>
 						>
 						<button
 							class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
 							onclick={() => handleExpandRepeats('original')}
-							title="Expande marcações de repetição ([Refrão 2x] ou linha (2x)) em linhas separadas — uma ocorrência por vez, para sincronizar cada repetição"
-							>Expandir Nx</button
+							title={t('Expande marcações de repetição ([Refrão 2x] ou linha (2x)) em linhas separadas — uma ocorrência por vez, para sincronizar cada repetição', 'Expands repeat markers ([Chorus 2x] or line (2x)) into separate lines — one occurrence at a time, so each repetition can be timed')}
+							>{t('Expandir Nx', 'Expand Nx')}</button>
 						>
 					</div>
 					<div class="min-h-0 flex-1">
@@ -273,16 +282,16 @@
 						<button
 							class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
 							onclick={() => handleBreakLines('parody')}
-							title="Quebra automaticamente as linhas longas nas pontuações (vírgulas, pontos…) — a sincronia é redistribuída pelas palavras."
-							>Quebrar linhas</button
+							title={t('Quebra automaticamente as linhas longas nas pontuações (vírgulas, pontos…) — a sincronia é redistribuída pelas palavras.', 'Automatically breaks long lines at punctuation (commas, periods…) — timing is redistributed across words.')}
+							>{t('Quebrar linhas', 'Break lines')}</button>
 						>
 						<button
 							class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 {showDelta
 								? ''
 								: 'ml-auto'}"
 							onclick={() => handleExpandRepeats('parody')}
-							title="Expande marcações de repetição ([Refrão 2x] ou linha (2x)) em linhas separadas — uma ocorrência por vez, para sincronizar cada repetição"
-							>Expandir Nx</button
+							title={t('Expande marcações de repetição ([Refrão 2x] ou linha (2x)) em linhas separadas — uma ocorrência por vez, para sincronizar cada repetição', 'Expands repeat markers ([Chorus 2x] or line (2x)) into separate lines — one occurrence at a time, so each repetition can be timed')}
+							>{t('Expandir Nx', 'Expand Nx')}</button>
 						>
 						{#if showDelta}
 							<span
@@ -310,7 +319,7 @@
 			{/if}
 			{#if !showOrig && !showPar}
 				<div class="flex items-center justify-center p-8 text-sm text-zinc-500">
-					Marque "Mostrar original" ou "Mostrar paródia" para editar.
+					{t('Marque "Mostrar original" ou "Mostrar paródia" para editar.', 'Check "Show original" or "Show parody" to edit.')}
 				</div>
 			{/if}
 		</div>

@@ -224,10 +224,28 @@
 		const lineDuration = getLineDuration(timing)
 		dragging = true
 
+		// Space/ripple tool: the dragged line and everything that starts after
+		// it slide together — dragging right opens a gap, left closes it.
+		const ripple = appSettings.rippleMode
+		const project = editorState.project
+		const followers = ripple
+			? (project?.timing.filter((t) => t !== timing && t.start >= origStart - 0.001) ?? [])
+			: []
+		const origFollowerStarts = followers.map((t) => t.start)
+
 		startDrag(e, {
 			onMove(_e, deltaX) {
 				const deltaSec = deltaX / pixelsPerSecond
 				let newStart = Math.max(0, origStart + deltaSec)
+
+				if (ripple) {
+					const shift = newStart - origStart
+					timing.start = newStart
+					for (let i = 0; i < followers.length; i++) {
+						followers[i].start = Math.max(0, origFollowerStarts[i] + shift)
+					}
+					return
+				}
 
 				// Prevent overlapping with adjacent lines
 				const prevLine = getPrevLine(timing)

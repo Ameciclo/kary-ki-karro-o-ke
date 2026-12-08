@@ -665,47 +665,7 @@
 		}, 4000)
 	}
 
-	// -----------------------------------------------------------------------
-	// Create space at the playhead
-	// -----------------------------------------------------------------------
-
-	let gapSeconds = $state(2)
-	let gapNotice = $state('')
 	let distributeNotice = $state('')
-
-	function handleCreateSpace(): void {
-		const seconds = Number(gapSeconds)
-		if (!Number.isFinite(seconds) || seconds === 0) {
-			gapNotice = 'Informe quantos segundos (negativo fecha espaço)'
-			return
-		}
-
-		const result = insertTimingGap(editorState.currentTime, seconds)
-		if (!result) {
-			gapNotice = 'Nada para deslocar a partir daqui'
-			return
-		}
-
-		const moved = [
-			`${result.lines} linha(s)`,
-			...(result.texts > 0 ? [`${result.texts} texto(s)`] : []),
-			...(result.countdowns > 0 ? [`${result.countdowns} contagem(ns)`] : []),
-			...(result.interludeEdges > 0 ? [`${result.interludeEdges} borda(s) de interlúdio`] : []),
-		].join(', ')
-		gapNotice =
-			(seconds > 0 ? 'Espaço aberto' : 'Espaço fechado') +
-			` em ${formatTime(editorState.currentTime)} (${formatSeconds(seconds)}): ${moved} deslocada(s)`
-		if (fillNoticeTimeout != null) clearTimeout(fillNoticeTimeout)
-		fillNoticeTimeout = setTimeout(() => {
-			gapNotice = ''
-			fillNoticeTimeout = null
-		}, 6000)
-	}
-
-	function formatSeconds(value: number): string {
-		const sign = value > 0 ? '+' : ''
-		return `${sign}${value.toFixed(value % 1 === 0 ? 0 : 1)}s`
-	}
 
 	// -----------------------------------------------------------------------
 	// Recut line timings from word anchors after Enter-edits in the lyrics
@@ -855,7 +815,7 @@
 						disabled={!canRecut()}
 						onclick={handleRecut}
 						title="Depois de quebrar linhas com Enter no editor de letras (nas vírgulas, por exemplo), recorta os tempos seguindo suas quebras: cada linha nova ganha o tempo das suas palavras. Requer tempos por palavra (transcrição/alinhamento/LRC com palavras)."
-						>Recortar linhas</button
+						>{t('Recortar linhas', 'Recut lines')}</button>
 					>
 					{#if recutNotice}
 						<span class="text-[11px] {accent.clock}">{recutNotice}</span>
@@ -864,28 +824,11 @@
 						class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
 						disabled={editorState.project.timing.length === 0}
 						onclick={handleFillEnds}
-						title="Dá um fim explícito a cada linha sem fim, usando o início da próxima linha (ou o fim da mídia)"
-						>Preencher fins</button
+						title={t('Dá um fim explícito a cada linha sem fim, usando o início da próxima linha (ou o fim da mídia)', "Sets an explicit end for lines with no end, using the next line's start (or the media end)")}
+						>{t('Preencher fins', 'Fill ends')}</button>
 					>
 					{#if fillNotice}
 						<span class="text-[11px] {accent.clock}">{fillNotice}</span>
-					{/if}
-					<span class="mx-1 h-4 w-px bg-zinc-700"></span>
-					<input
-						type="number"
-						step="0.5"
-						class="w-16 rounded bg-zinc-800/60 px-1.5 py-1 text-right font-mono text-xs text-zinc-200 outline-none focus:bg-zinc-800"
-						bind:value={gapSeconds}
-						title="Quantos segundos abrir (negativo = fechar espaço)"
-					/>
-					<button
-						class="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-						onclick={handleCreateSpace}
-						title="Abre um espaço no tempo atual do player: tudo que começa a partir daqui (linhas, textos, contagens) desloca para a direita. Ctrl+clique numa linha para posicionar o player entre duas frases."
-						>Criar espaço</button
-					>
-					{#if gapNotice}
-						<span class="text-[11px] {accent.clock}">{gapNotice}</span>
 					{/if}
 					{#if timingClipboard.value}
 						<span class="text-[11px] text-zinc-500"

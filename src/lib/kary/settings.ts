@@ -29,6 +29,8 @@ export interface AppSettings {
 	timelineZoom: number
 	/** Whether the beat/measure grid is shown on the timeline. */
 	showBeatGrid: boolean
+	/** Space/ripple tool: dragging a line slides every later line with it. */
+	rippleMode: boolean
 	/** Whether the metronome click track plays during playback. */
 	metronomeEnabled: boolean
 	/** Metronome click volume (0–1). */
@@ -46,6 +48,7 @@ const defaults: AppSettings = {
 	debugView: false,
 	timelineZoom: 50,
 	showBeatGrid: true,
+	rippleMode: false,
 	metronomeEnabled: false,
 	metronomeVolume: 0.7,
 }

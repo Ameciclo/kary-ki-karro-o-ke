@@ -29,6 +29,7 @@
 	import CountdownPopup from './timeline/CountdownPopup.svelte'
 	import TempoPopup from './timeline/TempoPopup.svelte'
 	import TextTIcon from 'phosphor-svelte/lib/TextTIcon'
+	import ArrowsHorizontalIcon from 'phosphor-svelte/lib/ArrowsHorizontalIcon'
 	import TimerIcon from 'phosphor-svelte/lib/TimerIcon'
 	import MetronomeIcon from 'phosphor-svelte/lib/MetronomeIcon'
 	import { defaultTextElement } from '$lib/kary/defaults'
@@ -447,6 +448,22 @@
 			title={t('Adicionar elemento de texto', 'Add text element')}
 		>
 			<TextTIcon class="size-5" />
+		</button>
+
+		<!-- Space/ripple tool -->
+		<button
+			class="-ml-1 cursor-pointer rounded p-1 transition-colors hover:bg-zinc-800
+				{appSettings.rippleMode ? 'bg-amber-900/60 text-amber-200' : 'text-zinc-300 hover:text-zinc-50'}"
+			onclick={() => {
+				appSettings.rippleMode = !appSettings.rippleMode
+				saveAppSettings()
+			}}
+			title={t(
+				'Modo espaço (ripple): com ele ligado, arrastar uma frase na timeline desliza todas as seguintes junto — para a direita abre espaço, para a esquerda fecha',
+				'Space mode (ripple): when on, dragging a phrase slides every later phrase with it — right opens a gap, left closes it',
+			)}
+		>
+			<ArrowsHorizontalIcon class="size-5" />
 		</button>
 
 		<!-- Add countdown -->

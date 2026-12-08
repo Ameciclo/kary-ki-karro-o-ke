@@ -5,6 +5,8 @@
 
 	import ArrowDownIcon from 'phosphor-svelte/lib/ArrowDownIcon'
 	import ArrowUpIcon from 'phosphor-svelte/lib/ArrowUpIcon'
+	import CaretDownIcon from 'phosphor-svelte/lib/CaretDownIcon'
+	import CaretRightIcon from 'phosphor-svelte/lib/CaretRightIcon'
 	import EyeIcon from 'phosphor-svelte/lib/EyeIcon'
 	import EyeSlashIcon from 'phosphor-svelte/lib/EyeSlashIcon'
 	import ImageIcon from 'phosphor-svelte/lib/ImageIcon'
@@ -173,6 +175,19 @@
 				return t('Animação', 'Animation')
 		}
 	}
+
+	let collapsed = $state<Set<number>>(new Set())
+
+	function toggleCollapse(i: number) {
+		const next = new Set(collapsed)
+		if (next.has(i)) next.delete(i)
+		else next.add(i)
+		collapsed = next
+	}
+
+	function isCollapsed(i: number): boolean {
+		return collapsed.has(i)
+	}
 </script>
 
 <div class="p-4">
@@ -197,6 +212,17 @@
 					>
 						<!-- Layer header row -->
 						<div class="flex items-center gap-2">
+							<button
+								class="cursor-pointer rounded p-0.5 text-zinc-500 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
+								title={isCollapsed(i) ? t('Expandir camada', 'Expand layer') : t('Recolher camada', 'Collapse layer')}
+								onclick={() => toggleCollapse(i)}
+							>
+								{#if isCollapsed(i)}
+									<CaretRightIcon class="size-4" weight="bold" />
+								{:else}
+									<CaretDownIcon class="size-4" weight="bold" />
+								{/if}
+							</button>
 							{#if layer.kind === 'color'}
 								<div
 									class="size-5 shrink-0 rounded border border-zinc-600"
@@ -288,6 +314,7 @@
 						</div>
 
 						<!-- Layer-specific controls -->
+						{#if !isCollapsed(i)}
 						<div class="mt-2 space-y-2">
 							{#if layer.kind === 'color'}
 								<!-- Color picker -->
@@ -928,6 +955,7 @@
 								/>
 							</label>
 						</div>
+						{/if}
 					</div>
 				{/each}
 
