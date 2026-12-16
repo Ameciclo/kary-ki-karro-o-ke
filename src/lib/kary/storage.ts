@@ -293,6 +293,8 @@ export interface ProjectSummary {
 	id: string
 	title: string
 	artist: string
+	parodyTitle?: string
+	parodyArtist?: string
 	/** Last-modified time of project.kdl in OPFS (epoch ms). 0 if unknown. */
 	modifiedAt: number
 }
@@ -314,6 +316,8 @@ export async function listProjectSummaries(): Promise<ProjectSummary[]> {
 				id,
 				title: project.metadata.title,
 				artist: project.metadata.artist,
+				parodyTitle: project.metadata.parodyTitle,
+				parodyArtist: project.metadata.parodyArtist,
 				modifiedAt: file.lastModified,
 			})
 		} catch {

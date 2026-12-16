@@ -32,10 +32,14 @@
 	import Timeline from './Timeline.svelte'
 	import ExportDialog from './ExportDialog.svelte'
 	import { resolve } from '$app/paths'
+	import { loadWizard } from '$lib/kary/wizard'
+	import ProjectWizard from './ProjectWizard.svelte'
 
 	let menuOpen = $state(false)
 	let manualSaveInFlight = $state(false)
 	let exportDialog = $state<ReturnType<typeof ExportDialog>>()
+	let wizardOpen = $state(false)
+	let wizardStep = $state(0)
 
 	function isSaveShortcut(event: KeyboardEvent): boolean {
 		return (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's'
@@ -70,6 +74,11 @@
 	}
 
 	onMount(() => {
+		const progress = editorState.projectId ? loadWizard(editorState.projectId) : null
+		if (progress) {
+			wizardStep = progress.step
+			wizardOpen = progress.open
+		}
 		function handleEditorKeydown(event: KeyboardEvent) {
 			if (isSaveShortcut(event) && !event.repeat) {
 				event.preventDefault()
@@ -216,6 +225,15 @@
 {/if}
 
 <div class="flex min-h-0 flex-1">
+	{#if wizardOpen}
+		<ProjectWizard
+			initialStep={wizardStep}
+			onclose={() => {
+				wizardOpen = false
+				wizardStep = editorState.projectId ? (loadWizard(editorState.projectId)?.step ?? 0) : 0
+			}}
+		/>
+	{/if}
 	<!-- Left panel: tabs -->
 	<div
 		class="flex shrink-0 flex-col border-r border-zinc-700"
@@ -241,6 +259,15 @@
 					<div
 						class="absolute top-full left-0 z-50 mt-1 min-w-48 rounded border border-zinc-700 bg-zinc-800 py-1 shadow-lg"
 					>
+						<button
+							class="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm text-zinc-300 hover:bg-zinc-700"
+							onclick={() => {
+								menuOpen = false
+								wizardOpen = true
+							}}
+						>
+							{appSettings.language === 'pt' ? 'Assistente de criação' : 'Creation wizard'}
+						</button>
 						<button
 							class="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm text-zinc-300 transition-colors hover:bg-zinc-700"
 							onclick={() => {

@@ -1,5 +1,6 @@
-import { parseLrc } from '$lib/kary/lyrics/lrc'
+import { parseLrc } from '../../lyrics/lrc'
 import type { KaryPlugin, PluginContext, PluginOption, PluginResult, PluginValue } from '../types'
+import type { ActiveLyrics, LineTiming } from '$lib/kary/kary'
 
 interface LrclibRecord {
 	id?: number
@@ -121,32 +122,46 @@ export const lrclibPlugin: KaryPlugin = {
 	},
 
 	choose(option: PluginOption, ctx: PluginContext): PluginResult {
+		if (option.id === 'confirm-import') {
+			const data = option.data as {
+				which: ActiveLyrics
+				text: string
+				timings?: LineTiming[]
+				source: string
+			}
+			ctx.applyLyrics(data.which, data.text, data.timings, data.source)
+			return {
+				kind: 'message',
+				message: 'Letra importada. Confira a sincronia antes de exportar.',
+				tone: 'success',
+			}
+		}
+		if (option.id === 'cancel-import') return { kind: 'message', message: 'Importação cancelada.' }
 		const record = option.data as LrclibRecord
 		const source = record.id ? `https://lrclib.net/api/get/${record.id}` : 'LRCLIB'
-
+		let text = ''
+		let timings: LineTiming[] | undefined
 		if (record.syncedLyrics?.trim()) {
 			const doc = parseLrc(record.syncedLyrics)
 			if (doc.text.trim()) {
-				ctx.applyLyrics(
-					ctx.activeLyrics,
-					doc.text,
-					doc.timings.length ? doc.timings : undefined,
-					source,
-				)
-				return {
-					kind: 'message',
-					message: `Letra sincronizada importada (${doc.timings.length} linha(s)). Revise os tempos antes de exportar.`,
-					tone: 'success',
-				}
+				text = doc.text
+				timings = doc.timings.length ? doc.timings : undefined
 			}
 		}
-
-		if (record.plainLyrics?.trim()) {
-			ctx.applyLyrics(ctx.activeLyrics, record.plainLyrics, undefined, source)
+		if (!text && record.plainLyrics?.trim()) text = record.plainLyrics
+		if (text) {
 			return {
-				kind: 'message',
-				message: 'Letra importada sem tempos. Use a aba Sincronia para marcar as linhas.',
-				tone: 'success',
+				kind: 'options',
+				title: `Confirmar importação para ${ctx.activeLyrics === 'parody' ? 'paródia' : 'original'}?`,
+				hint: `Prévia: ${text.slice(0, 1000)}${text.length > 1000 ? '…' : ''}`,
+				options: [
+					{
+						id: 'confirm-import',
+						title: timings ? 'Aplicar letra sincronizada' : 'Aplicar letra sem tempos',
+						data: { which: ctx.activeLyrics, text, timings, source },
+					},
+					{ id: 'cancel-import', title: 'Cancelar', data: null },
+				],
 			}
 		}
 

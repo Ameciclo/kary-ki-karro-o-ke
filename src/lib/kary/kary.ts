@@ -29,6 +29,8 @@ export interface Metadata {
 	creator: string
 	/** Optional name/title of the parody version, used in parody mode. */
 	parodyTitle?: string
+	/** Author or performer of the parody, separate from the project creator. */
+	parodyArtist?: string
 	/** Optional source/reference (URL, notes) for provenance. */
 	source?: string
 }

@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import { deserializeProject, serializeProject } from './kdl'
 
+describe('parody metadata', () => {
+	it('preserves the parody title and author independently of the creator', () => {
+		const project = deserializeProject(
+			'meta { title "Original"; artist "Artist"; creator "Producer" }',
+		)
+		project.metadata.parodyTitle = 'Parody'
+		project.metadata.parodyArtist = 'Author'
+		expect(deserializeProject(serializeProject(project)).metadata).toMatchObject({
+			title: 'Original',
+			artist: 'Artist',
+			creator: 'Producer',
+			parodyTitle: 'Parody',
+			parodyArtist: 'Author',
+		})
+	})
+})
+
 const sampleKdl = `\
 meta {
     title "Skyfall"
