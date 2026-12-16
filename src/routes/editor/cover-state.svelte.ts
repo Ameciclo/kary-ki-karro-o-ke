@@ -6,4 +6,5 @@ export const coverState = $state({
 	projectId: '',
 	image: null as Blob | null,
 	suggestion: '',
+	progress: null as number | null,
 })

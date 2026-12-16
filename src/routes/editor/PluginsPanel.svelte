@@ -16,6 +16,7 @@
 
 	let { initialPluginId = '' }: { initialPluginId?: string } = $props()
 	let selectedId = $state(plugins[0]?.id ?? '')
+	let collapsedCategories = $state<Set<string>>(new Set())
 	let params = $state<Record<string, PluginValue>>({})
 	let fileInput: HTMLInputElement | undefined = $state()
 	let serversOpen = $state(false)
@@ -95,6 +96,13 @@
 		if (busy || pendingOptions) return
 		selectedId = id
 		resetParams()
+	}
+
+	function toggleCategory(category: string) {
+		const next = new Set(collapsedCategories)
+		if (next.has(category)) next.delete(category)
+		else next.add(category)
+		collapsedCategories = next
 	}
 
 	async function handleResult(result: PluginResult) {
@@ -185,36 +193,49 @@
 		<aside class="min-h-0 overflow-y-auto rounded border border-zinc-800 bg-zinc-900/40">
 			{#each pluginCategoryOrder as category (category)}
 				{#if plugins.some((plugin) => plugin.category === category) || plannedPlugins.some((plugin) => plugin.category === category)}
-					<h3
-						class="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold tracking-wide text-zinc-400 uppercase"
+					<button
+						class="sticky top-0 z-10 flex w-full cursor-pointer items-center gap-1 border-b border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold tracking-wide text-zinc-400 uppercase hover:text-zinc-200"
+						aria-expanded={!collapsedCategories.has(category)}
+						onclick={() => toggleCategory(category)}
 					>
+						<span class="text-[10px]">{collapsedCategories.has(category) ? '▸' : '▾'}</span>
 						{pluginCategoryLabels[category][appSettings.language]}
-					</h3>
-					{#each plugins.filter((plugin) => plugin.category === category) as plugin (plugin.id)}
-						<button
-							class="block w-full cursor-pointer border-b border-zinc-800/70 px-3 py-3 text-left transition-colors {selectedId ===
-							plugin.id
-								? 'bg-zinc-800/80'
-								: 'hover:bg-zinc-800/40'}"
-							disabled={busy || !!pendingOptions}
-							onclick={() => selectPlugin(plugin.id)}
-						>
-							<div class="text-sm font-medium text-zinc-100">{plugin.name}</div>
-							<div class="mt-0.5 text-[11px] text-zinc-500">
-								v{plugin.version}
-							</div>
-						</button>
-					{/each}
-					{#each plannedPlugins.filter((plugin) => plugin.category === category) as plugin (plugin.id)}
-						<button
-							class="block w-full cursor-not-allowed border-b border-zinc-800/70 px-3 py-3 text-left text-zinc-500"
-							disabled
-							title={t('Recurso ainda não disponível', 'Feature not yet available')}
-						>
-							<div class="text-sm font-medium">{t(plugin.pt, plugin.en)}</div>
-							<div class="mt-0.5 text-[11px] text-amber-400/80">{t('Em breve', 'Coming soon')}</div>
-						</button>
-					{/each}
+						{#if collapsedCategories.has(category)}
+							<span class="ml-auto font-normal normal-case">
+								{plugins.filter((plugin) => plugin.category === category).length +
+									plannedPlugins.filter((plugin) => plugin.category === category).length}
+							</span>
+						{/if}
+					</button>
+					{#if !collapsedCategories.has(category)}
+						{#each plugins.filter((plugin) => plugin.category === category) as plugin (plugin.id)}
+							<button
+								class="block w-full cursor-pointer border-b border-zinc-800/70 px-3 py-3 text-left transition-colors {selectedId ===
+								plugin.id
+									? 'bg-zinc-800/80'
+									: 'hover:bg-zinc-800/40'}"
+								disabled={busy || !!pendingOptions}
+								onclick={() => selectPlugin(plugin.id)}
+							>
+								<div class="text-sm font-medium text-zinc-100">{plugin.name}</div>
+								<div class="mt-0.5 text-[11px] text-zinc-500">
+									v{plugin.version}
+								</div>
+							</button>
+						{/each}
+						{#each plannedPlugins.filter((plugin) => plugin.category === category) as plugin (plugin.id)}
+							<button
+								class="block w-full cursor-not-allowed border-b border-zinc-800/70 px-3 py-3 text-left text-zinc-500"
+								disabled
+								title={t('Recurso ainda não disponível', 'Feature not yet available')}
+							>
+								<div class="text-sm font-medium">{t(plugin.pt, plugin.en)}</div>
+								<div class="mt-0.5 text-[11px] text-amber-400/80">
+									{t('Em breve', 'Coming soon')}
+								</div>
+							</button>
+						{/each}
+					{/if}
 				{/if}
 			{/each}
 		</aside>

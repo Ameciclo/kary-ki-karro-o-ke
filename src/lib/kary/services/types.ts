@@ -79,6 +79,8 @@ export interface JobInfo {
 	inputHash?: string
 	files?: JobFile[]
 	error?: string
+	/** Server-side phase note, e.g. "baixando modelo Ollama · 1.2/2.0 GB". */
+	note?: string
 	createdAt?: string
 }
 

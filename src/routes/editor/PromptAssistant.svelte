@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte'
 	import { addMediaFile, appSettings, editorState, pushUndo } from './state.svelte'
 	import { coverState } from './cover-state.svelte'
-	import { createJob, fetchJobFile, pollJob } from '$lib/kary/services/client'
+	import { createJob, fetchCapabilities, fetchJobFile, pollJob } from '$lib/kary/services/client'
 	import { loadServiceRegistry } from '$lib/kary/services/storage'
 	import {
 		buildPrompt,
@@ -117,17 +117,37 @@
 		}
 		const text = service === 'cover' ? generatedPrompt.trim() || prompt : prompt
 		if (!text.trim()) return
-		if (
-			!window.confirm(
-				t(
-					`Enviar o texto exibido ao servidor ${server.name}? O primeiro uso pode baixar vários GB de modelos.`,
-					`Send the displayed text to server ${server.name}? First use may download several GB of models.`,
-				),
+
+		// Validate before submitting: a server generated before this service
+		// existed answers HTTP 400 with no hint of how to fix it.
+		let capabilities = null
+		try {
+			capabilities = await fetchCapabilities(server, { timeoutMs: 8000 })
+		} catch {
+			/* keep capabilities null; the submit attempt will surface the error */
+		}
+		if (capabilities && !capabilities.services.some((item) => item.id === service)) {
+			coverState.error = t(
+				`O servidor “${server.name}” não oferece este serviço — a instalação local é de uma versão antiga. Rode bash scripts/install-ki-karro-oke-server.sh para regenerá-la e aguarde o rebuild do contêiner.`,
+				`Server “${server.name}” does not offer this service — the local install is from an older version. Run bash scripts/install-ki-karro-oke-server.sh to regenerate it and wait for the container rebuild.`,
 			)
-		)
 			return
+		}
+
+		const warning =
+			service === 'cover'
+				? t(
+						`Gerar a capa envia o texto ao servidor ${server.name}. A primeira execução baixa o DreamShaper 8 (vários GB) e, sem GPU, cada imagem pode levar vários minutos. Continuar?`,
+						`Generating the cover sends the text to server ${server.name}. The first run downloads DreamShaper 8 (several GB) and, without a GPU, each image can take several minutes. Continue?`,
+					)
+				: t(
+						`A sugestão envia o texto ao Ollama no servidor ${server.name}. A primeira execução baixa o modelo (cerca de 2 GB). Continuar?`,
+						`The suggestion sends the text to Ollama on server ${server.name}. The first run downloads the model (about 2 GB). Continue?`,
+					)
+		if (!window.confirm(warning)) return
 		coverState.busy = true
 		coverState.error = ''
+		coverState.progress = null
 		coverState.status = t('Enviando tarefa…', 'Submitting job…')
 		try {
 			const params: Record<string, string | number | boolean> =
@@ -137,7 +157,10 @@
 			const created = await createJob(server, { service, params })
 			const job = await pollJob(server, created.jobId, {
 				onUpdate: (current) => {
-					coverState.status = `${current.state}${current.progress != null ? ` · ${Math.round(current.progress * 100)}%` : ''}`
+					coverState.progress = current.progress ?? null
+					const percent = current.progress != null ? `${Math.round(current.progress * 100)}%` : ''
+					const phase = current.note ? ` · ${current.note}` : ''
+					coverState.status = `${current.state}${percent ? ` · ${percent}` : ''}${phase}`
 				},
 			})
 			if (job.state !== 'done') throw new Error(job.error || job.state)
@@ -156,6 +179,7 @@
 			coverState.error = error instanceof Error ? error.message : String(error)
 		} finally {
 			coverState.busy = false
+			coverState.progress = null
 		}
 	}
 
@@ -308,7 +332,10 @@
 					{/each}
 				</select>
 			</label>
-			<button class="text-xs text-sky-300 hover:underline" onclick={() => (registry = loadServiceRegistry())}>
+			<button
+				class="text-xs text-sky-300 hover:underline"
+				onclick={() => (registry = loadServiceRegistry())}
+			>
 				{t('Atualizar lista de servidores', 'Refresh server list')}
 			</button>
 			<p class="text-xs text-zinc-400">
@@ -358,9 +385,23 @@
 				onclick={() => runLocal('cover')}
 				>{t('Gerar com DreamShaper 8', 'Generate with DreamShaper 8')}</button
 			>
-			{#if coverState.status}<p role="status" class="text-xs text-zinc-400">
-					{coverState.status}
-				</p>{/if}
+			{#if coverState.status}
+				<p role="status" class="text-xs text-zinc-400">{coverState.status}</p>
+			{/if}
+			{#if coverState.busy && coverState.progress != null}
+				<div
+					class="h-2 w-full overflow-hidden rounded-full border border-zinc-700 bg-zinc-900"
+					role="progressbar"
+					aria-valuemin="0"
+					aria-valuemax="100"
+					aria-valuenow={Math.round(coverState.progress * 100)}
+				>
+					<div
+						class="h-full rounded-full bg-sky-600 transition-[width] duration-300"
+						style="width: {Math.round(coverState.progress * 100)}%"
+					></div>
+				</div>
+			{/if}
 			{#if coverState.error}<p role="alert" class="text-xs text-red-300">{coverState.error}</p>{/if}
 			{#if imageUrl}
 				<img

@@ -378,7 +378,7 @@ def run_cover(input_path: Optional[Path], model: str, params: dict, out: Path, p
     prompt = str(params.get("prompt", "")).strip()
     if not prompt or len(prompt) > 12000:
         raise ValueError("Informe um prompt de até 12000 caracteres")
-    progress(0.05, "carregando modelo (o primeiro uso pode baixar vários GB)")
+    progress(0.05, "carregando DreamShaper 8 — a primeira execução baixa vários GB e, sem GPU, pode demorar bastante")
     device = "cuda" if torch.cuda.is_available() else "cpu"
     pipe = StableDiffusionPipeline.from_pretrained(
         "Lykon/dreamshaper-8", cache_dir=str(MODELS / "huggingface"),
@@ -430,16 +430,30 @@ def run_cover_prompt(input_path: Optional[Path], model: str, params: dict, out: 
         except urllib.error.HTTPError as exc:
             if exc.code != 404:
                 raise
-            progress(0.15, "baixando modelo Ollama na primeira utilização")
+            # Primeira utilização: baixa o modelo com progresso real (stream).
+            progress(0.12, "baixando modelo Ollama (qwen2.5:3b, ~2 GB) — pode demorar")
             pull = urllib.request.Request(url + "/api/pull",
-                data=json.dumps({"model": model, "stream": False}).encode("utf-8"),
+                data=json.dumps({"model": model, "stream": True}).encode("utf-8"),
                 headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(pull, timeout=3600) as response:
-                json.load(response)
+                for line in response:
+                    try:
+                        chunk = json.loads(line.decode("utf-8"))
+                    except ValueError:
+                        continue
+                    if chunk.get("error"):
+                        raise RuntimeError(str(chunk["error"])[:300])
+                    total, done = chunk.get("total"), chunk.get("completed")
+                    if isinstance(total, int) and isinstance(done, int) and total > 0:
+                        progress(0.12 + 0.55 * (done / total),
+                                f"baixando modelo Ollama · {done / 1e9:.1f}/{total / 1e9:.1f} GB")
+                    elif chunk.get("status"):
+                        progress(0.3, str(chunk["status"])[:120])
+            progress(0.75, "consultando Ollama")
             with urllib.request.urlopen(request, timeout=900) as response:
                 result = json.load(response)
     except Exception as exc:
-        raise RuntimeError("Ollama indisponível ou modelo qwen2.5:3b não instalado. Consulte o README do servidor.") from exc
+        raise RuntimeError("Ollama indisponível ou modelo não instalado. Verifique se o perfil image está ativo: docker compose --profile image up -d") from exc
     suggestion = str(result.get("response", "")).strip()
     if not suggestion:
         raise RuntimeError("Ollama retornou uma resposta vazia")
@@ -476,6 +490,7 @@ def public_job(job: dict) -> dict:
         "inputHash": job.get("inputHash"),
         "files": job.get("files"),
         "error": job.get("error"),
+        "note": job.get("note") or None,
         "createdAt": job.get("createdAt"),
     }
 
@@ -843,17 +858,17 @@ EOF
 cat > "$DEST/README.md" <<EOF
 # ki-karro-oke-server (gerado localmente — não versionado)
 
-Subir:    docker compose up -d --build
-Ollama opcional: docker compose --profile image up -d
-GPU NVIDIA: docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build
-Parar:    docker compose down
-Docs:     http://localhost:8000/docs
-Token:    $TOKEN
+Subir (com Ollama): docker compose --profile image up -d --build
+Parar:              docker compose --profile image down
+GPU NVIDIA:         docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build
+Docs:               http://localhost:8000/docs
+Token:              $TOKEN
 
 No editor: aba Plugins → "servidores" → adicionar http://localhost:8000
-            com o token acima. Modelos baixam na 1ª execução de cada serviço.
-O perfil GPU exige drivers NVIDIA e NVIDIA Container Toolkit. Sugestões de capa
-usam qwen2.5:3b no Ollama; o primeiro uso pode baixar vários GB.
+            com o token acima. Modelos baixam na 1ª execução de cada serviço,
+            dentro do contêiner (não no terminal): DreamShaper 8 (vários GB)
+            para capas; qwen2.5:3b (~2 GB) para sugestões com Ollama.
+O perfil GPU exige drivers NVIDIA e NVIDIA Container Toolkit.
 EOF
 
 # Mantém a pasta gerada fora do git.
@@ -864,11 +879,11 @@ fi
 echo "✓ arquivos gerados em $DEST/"
 
 if [[ "$BUILD" == "1" ]]; then
-  echo "→ docker compose up -d --build (primeira vez baixa ~2–4GB; pode levar vários minutos)…"
+  echo "→ docker compose --profile image up -d --build (rebuild + Ollama; pode levar vários minutos)…"
   if [[ "$GPU" == "1" ]]; then
     (cd "$DEST" && docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build)
   else
-    (cd "$DEST" && docker compose up -d --build)
+    (cd "$DEST" && docker compose --profile image up -d --build)
   fi
   echo
   echo "✓ Servidor no ar: http://localhost:8000  (token: $TOKEN)"
@@ -878,7 +893,7 @@ else
   if [[ "$GPU" == "1" ]]; then
     echo "Para subir: cd $DEST && docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build"
   else
-    echo "Para subir: cd $DEST && docker compose up -d --build"
+    echo "Para subir: cd $DEST && docker compose --profile image up -d --build"
   fi
   echo "Token gerado: $TOKEN"
 fi
