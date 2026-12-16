@@ -154,12 +154,30 @@
 
 <div class="flex h-full min-h-0 flex-col gap-4 p-4">
 	<header class="flex items-start justify-between gap-4">
-		<p class="mt-1 text-xs text-zinc-500">
-			{t(
-				'Ferramentas locais e serviços opcionais, executados sob demanda.',
-				'Local tools and optional services, run on demand.',
-			)}
-		</p>
+		<div class="flex min-w-0 flex-wrap items-center gap-2">
+			<p class="mt-1 text-xs text-zinc-500">
+				{t(
+					'Ferramentas locais e serviços opcionais, executados sob demanda.',
+					'Local tools and optional services, run on demand.',
+				)}
+			</p>
+			<div class="flex shrink-0 items-center gap-1">
+				<button
+					class="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+					onclick={() => (collapsedCategories = new Set())}
+					title={t('Expandir todas as categorias', 'Expand all categories')}
+				>
+					{t('expandir tudo', 'expand all')}
+				</button>
+				<button
+					class="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+					onclick={() => (collapsedCategories = new Set(pluginCategoryOrder))}
+					title={t('Recolher todas as categorias', 'Collapse all categories')}
+				>
+					{t('recolher tudo', 'collapse all')}
+				</button>
+			</div>
+		</div>
 		<div class="flex shrink-0 items-center gap-3">
 			{#if appSettings.parodyMode && editorState.project}
 				<div class="flex items-center gap-1.5 text-[11px]">
