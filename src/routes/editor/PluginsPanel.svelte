@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte'
+	import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon'
 	import { appSettings, createPluginContext, editorState, runPluginUpdate } from './state.svelte'
 	import { pluginCategoryLabels, plugins } from '$lib/kary/plugins/registry'
 	import type { KaryPlugin, PluginOption, PluginResult, PluginValue } from '$lib/kary/plugins/types'
@@ -10,7 +11,9 @@
 	} from '$lib/kary/services/storage'
 	import ServersManager from './ServersManager.svelte'
 	import { pluginsUi } from './plugins-panel-state.svelte'
+	import { safeExternalUrl } from '$lib/kary/plugins/external-url'
 
+	let { initialPluginId = '' }: { initialPluginId?: string } = $props()
 	let selectedId = $state(plugins[0]?.id ?? '')
 	let params = $state<Record<string, PluginValue>>({})
 	let fileInput: HTMLInputElement | undefined = $state()
@@ -63,6 +66,7 @@
 		// Returning to the panel mid-flow: bring back the plugin that was
 		// waiting on the user (its options are in module state).
 		if (pluginsUi.pending) selectedId = pluginsUi.pending.plugin.id
+		else if (initialPluginId) selectedId = initialPluginId
 		resetParams({ keepPending: !!pluginsUi.pending })
 	})
 
@@ -82,6 +86,7 @@
 	}
 
 	function selectPlugin(id: string) {
+		if (busy || pendingOptions) return
 		selectedId = id
 		resetParams()
 	}
@@ -178,6 +183,7 @@
 					plugin.id
 						? 'bg-zinc-800/80'
 						: 'hover:bg-zinc-800/40'}"
+					disabled={busy || !!pendingOptions}
 					onclick={() => selectPlugin(plugin.id)}
 				>
 					<div class="text-sm font-medium text-zinc-100">{plugin.name}</div>
@@ -237,23 +243,40 @@
 						</div>
 						<div class="space-y-2">
 							{#each pendingOptions.result.options as option (option.id)}
-								<button
-									class="block w-full cursor-pointer rounded border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-left transition-colors hover:border-zinc-500 hover:bg-zinc-800"
-									disabled={busy}
-									onclick={() => choose(option)}
+								<div
+									class="flex items-center rounded border border-zinc-700 bg-zinc-800/60 transition-colors hover:border-zinc-500 hover:bg-zinc-800"
 								>
-									<div class="text-sm text-zinc-100">{option.title}</div>
-									{#if option.subtitle}<div class="text-xs text-zinc-400">
-											{option.subtitle}
-										</div>{/if}
-									{#if option.detail}<div class="mt-0.5 text-[11px] text-zinc-500">
-											{option.detail}
-										</div>{/if}
-								</button>
+									<button
+										class="min-w-0 flex-1 cursor-pointer px-3 py-2 text-left disabled:opacity-50"
+										disabled={busy}
+										onclick={() => choose(option)}
+									>
+										<div class="text-sm text-zinc-100">{option.title}</div>
+										{#if option.subtitle}<div class="text-xs text-zinc-400">
+												{option.subtitle}
+											</div>{/if}
+										{#if option.detail}<div class="mt-0.5 text-[11px] text-zinc-500">
+												{option.detail}
+											</div>{/if}
+									</button>
+									{#if option.sourceUrl && safeExternalUrl(option.sourceUrl)}
+										<a
+											class="mr-2 shrink-0 rounded p-2 text-zinc-400 hover:bg-zinc-700 hover:text-sky-200"
+											href={safeExternalUrl(option.sourceUrl) ?? undefined}
+											target="_blank"
+											rel="noopener noreferrer"
+											title={t('Abrir fonte original', 'Open original source')}
+											aria-label={t(
+												`Abrir fonte original: ${option.title}`,
+												`Open original source: ${option.title}`,
+											)}><ArrowSquareOutIcon class="size-4" aria-hidden="true" /></a
+										>
+									{/if}
+								</div>
 							{/each}
 							{#if pendingOptions.result.hint}
 								<p
-									class="mt-3 rounded border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-[11px] leading-relaxed text-zinc-400"
+									class="mt-3 rounded border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-[11px] leading-relaxed whitespace-pre-wrap text-zinc-400"
 								>
 									{pendingOptions.result.hint}
 								</p>
@@ -292,6 +315,16 @@
 							{/each}
 						</div>
 					{/if}
+					{#if selected.id === 'audio.download-music' && safeExternalUrl(String(params.url ?? ''))}
+						<a
+							class="mt-2 inline-block text-xs text-sky-300 underline hover:text-sky-100"
+							href={safeExternalUrl(String(params.url ?? '')) ?? undefined}
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							{t('Abrir fonte original', 'Open original source')} ↗
+						</a>
+					{/if}
 
 					{#if selected.fileInput}
 						<div class="mt-5">
@@ -312,25 +345,39 @@
 					{#if !selected.fileInput}
 						<div class="mt-5">
 							<button
-								class="cursor-pointer rounded bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 transition-colors hover:bg-white disabled:opacity-50"
+								class="inline-flex cursor-pointer items-center gap-2 rounded bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 transition-colors hover:bg-white disabled:opacity-50"
 								disabled={busy}
 								onclick={() => execute()}
 							>
-								{busy ? t('Executando…', 'Running…') : t('Executar', 'Run')}
+								{#if busy}
+									<span
+										aria-hidden="true"
+										class="size-4 animate-spin rounded-full border-2 border-zinc-400 border-t-zinc-900"
+									></span>
+								{/if}
+								{busy
+									? selected.id === 'audio.download-music' && !String(params.url ?? '').trim()
+										? t('Buscando…', 'Searching…')
+										: t('Executando…', 'Running…')
+									: t('Executar', 'Run')}
 							</button>
 						</div>
 					{/if}
 				{/if}
 
 				{#if busy}
-					<div class="mt-4 rounded border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+					<div
+						class="mt-4 rounded border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"
+					>
 						{t(
 							'Executando no servidor — não feche esta aba/página até terminar. (Você pode trocar de aba aqui dentro; o resultado aparece quando voltar.)',
 							'Running on the server — do not close this tab/page until it finishes. (You can switch tabs inside the editor; the result will be here when you come back.)',
 						)}
 					</div>
 				{:else if selected?.service}
-					<div class="mt-4 rounded border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-[11px] text-zinc-500">
+					<div
+						class="mt-4 rounded border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-[11px] text-zinc-500"
+					>
 						{t(
 							'Este plugin usa o servidor local. Durante a execução, não feche a página; você pode trocar de aba no editor e voltar aqui para ver o resultado.',
 							'This plugin uses the local server. While it runs, do not close the page; you can switch editor tabs and come back here to see the result.',

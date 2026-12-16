@@ -39,6 +39,15 @@
 							placeholder="Nome da paródia"
 						/>
 					</label>
+					<label class="block">
+						<span class="text-xs text-pink-300">{t('Parodeador(a)', 'Parody author')}</span>
+						<input
+							type="text"
+							class="mt-1 block w-full rounded border border-pink-900/60 bg-zinc-800 px-3 py-1.5 text-sm text-pink-100 outline-none focus:ring-1 focus:ring-pink-500"
+							bind:value={editorState.project.metadata.parodyArtist}
+							oninput={markDirty}
+						/>
+					</label>
 				{/if}
 				<label class="block">
 					<span class="text-xs text-zinc-400">{t('Artista', 'Artist')}</span>

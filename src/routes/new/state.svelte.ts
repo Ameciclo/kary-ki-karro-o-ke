@@ -5,6 +5,8 @@ export const newProjectData = $state({
 	title: '',
 	artist: '',
 	creator: '',
+	parodyTitle: '',
+	parodyArtist: '',
 })
 
 export interface TempOpfsFile {

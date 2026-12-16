@@ -227,9 +227,13 @@
 									onclick={() => openProjectById(project.id)}
 								>
 									<td class="truncate py-3 pr-4 pl-6 font-medium text-zinc-200">
-										{project.title || t('(sem título)', '(untitled)')}
+										{project.title || t('(sem título)', '(untitled)')}{project.parodyTitle
+											? ` (${project.parodyTitle})`
+											: ''}
 									</td>
-									<td class="truncate py-3 pr-4 text-zinc-400">{project.artist}</td>
+									<td class="truncate py-3 pr-4 text-zinc-400"
+										>{project.artist}{project.parodyArtist ? ` (${project.parodyArtist})` : ''}</td
+									>
 									<td
 										class="py-3 pr-4 whitespace-nowrap text-zinc-500"
 										title={project.modifiedAt

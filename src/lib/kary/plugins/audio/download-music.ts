@@ -162,6 +162,7 @@ async function searchByName(name: string, ctx: PluginCtx): Promise<PluginResult>
 			id: r.url,
 			title: r.title,
 			subtitle: [r.channel, formatDuration(r.durationSeconds)].filter(Boolean).join(' · '),
+			sourceUrl: r.url,
 			data: { url: r.url, title: r.title } satisfies ChooseData,
 		})),
 		hint: 'A busca só lê metadados; o download acontece quando você escolhe um resultado. Fontes autorizadas, por favor.',
