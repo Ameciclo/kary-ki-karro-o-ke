@@ -4,6 +4,7 @@
 	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
 
 	import ArrowRightIcon from 'phosphor-svelte/lib/ArrowRightIcon'
+	import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon'
 	import ImageIcon from 'phosphor-svelte/lib/ImageIcon'
 	import MusicNotesIcon from 'phosphor-svelte/lib/MusicNotesIcon'
 	import PlusIcon from 'phosphor-svelte/lib/PlusIcon'
@@ -562,26 +563,33 @@
 				>
 			</div>
 			{#each searchResults as result, index (index)}
-				<button
-					type="button"
-					class="block w-full rounded border border-zinc-700 p-2 text-left hover:bg-zinc-800 disabled:opacity-50"
-					disabled={downloadBusy}
-					onclick={() => downloadMusic(result.url, result)}
-				>
-					<span class="block">{result.title}</span><span class="text-xs text-zinc-400"
-						>{result.channel ?? ''}</span
+				<div class="flex items-center rounded border border-zinc-700 hover:bg-zinc-800">
+					<button
+						type="button"
+						class="min-w-0 flex-1 p-2 text-left disabled:opacity-50"
+						disabled={downloadBusy}
+						onclick={() => downloadMusic(result.url, result)}
 					>
-				</button>
-				{#if safeExternalUrl(result.url)}
-					<a
-						class="ml-3 inline-block text-xs text-sky-300 underline hover:text-sky-100"
-						href={safeExternalUrl(result.url) ?? undefined}
-						target="_blank"
-						rel="noopener noreferrer"
-					>
-						{t('Abrir fonte original', 'Open original source')} ↗
-					</a>
-				{/if}
+						<span class="block">{result.title}</span><span class="text-xs text-zinc-400"
+							>{result.channel ?? ''}</span
+						>
+					</button>
+					{#if safeExternalUrl(result.url)}
+						<a
+							class="mr-2 shrink-0 rounded p-2 text-zinc-400 hover:bg-zinc-700 hover:text-sky-200"
+							href={safeExternalUrl(result.url) ?? undefined}
+							target="_blank"
+							rel="noopener noreferrer"
+							title={t('Abrir fonte original', 'Open original source')}
+							aria-label={t(
+								`Abrir fonte original: ${result.title}`,
+								`Open original source: ${result.title}`,
+							)}
+						>
+							<ArrowSquareOutIcon class="size-4" aria-hidden="true" />
+						</a>
+					{/if}
+				</div>
 			{/each}
 			{#if downloadStatus}<p role="status" class="text-xs text-sky-300">{downloadStatus}</p>{/if}
 			{#if downloadError}<p role="alert" class="text-xs text-red-300">{downloadError}</p>{/if}

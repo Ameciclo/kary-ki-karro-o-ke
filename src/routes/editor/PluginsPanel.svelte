@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte'
+	import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon'
 	import { appSettings, createPluginContext, editorState, runPluginUpdate } from './state.svelte'
 	import { pluginCategoryLabels, plugins } from '$lib/kary/plugins/registry'
 	import type { KaryPlugin, PluginOption, PluginResult, PluginValue } from '$lib/kary/plugins/types'
@@ -242,28 +243,36 @@
 						</div>
 						<div class="space-y-2">
 							{#each pendingOptions.result.options as option (option.id)}
-								<button
-									class="block w-full cursor-pointer rounded border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-left transition-colors hover:border-zinc-500 hover:bg-zinc-800"
-									disabled={busy}
-									onclick={() => choose(option)}
+								<div
+									class="flex items-center rounded border border-zinc-700 bg-zinc-800/60 transition-colors hover:border-zinc-500 hover:bg-zinc-800"
 								>
-									<div class="text-sm text-zinc-100">{option.title}</div>
-									{#if option.subtitle}<div class="text-xs text-zinc-400">
-											{option.subtitle}
-										</div>{/if}
-									{#if option.detail}<div class="mt-0.5 text-[11px] text-zinc-500">
-											{option.detail}
-										</div>{/if}
-								</button>
-								{#if option.sourceUrl && safeExternalUrl(option.sourceUrl)}
-									<a
-										class="ml-3 inline-block text-xs text-sky-300 underline hover:text-sky-100"
-										href={safeExternalUrl(option.sourceUrl) ?? undefined}
-										target="_blank"
-										rel="noopener noreferrer"
-										>{t('Abrir fonte original', 'Open original source')} ↗</a
+									<button
+										class="min-w-0 flex-1 cursor-pointer px-3 py-2 text-left disabled:opacity-50"
+										disabled={busy}
+										onclick={() => choose(option)}
 									>
-								{/if}
+										<div class="text-sm text-zinc-100">{option.title}</div>
+										{#if option.subtitle}<div class="text-xs text-zinc-400">
+												{option.subtitle}
+											</div>{/if}
+										{#if option.detail}<div class="mt-0.5 text-[11px] text-zinc-500">
+												{option.detail}
+											</div>{/if}
+									</button>
+									{#if option.sourceUrl && safeExternalUrl(option.sourceUrl)}
+										<a
+											class="mr-2 shrink-0 rounded p-2 text-zinc-400 hover:bg-zinc-700 hover:text-sky-200"
+											href={safeExternalUrl(option.sourceUrl) ?? undefined}
+											target="_blank"
+											rel="noopener noreferrer"
+											title={t('Abrir fonte original', 'Open original source')}
+											aria-label={t(
+												`Abrir fonte original: ${option.title}`,
+												`Open original source: ${option.title}`,
+											)}><ArrowSquareOutIcon class="size-4" aria-hidden="true" /></a
+										>
+									{/if}
+								</div>
 							{/each}
 							{#if pendingOptions.result.hint}
 								<p
