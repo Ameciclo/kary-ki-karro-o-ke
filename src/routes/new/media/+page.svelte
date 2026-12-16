@@ -28,6 +28,11 @@
 	} from '../state.svelte'
 	import PreviewDialog from './PreviewDialog.svelte'
 	import { resolve } from '$app/paths'
+	import { parseBlob } from 'music-metadata'
+	import {
+		metadataSuggestions,
+		type MetadataSuggestion,
+	} from '$lib/kary/audio/metadata-suggestions'
 
 	let files = $state(browser ? new DataTransfer().files : (null! as FileList))
 	let fileInput = $state<HTMLInputElement>()
@@ -35,6 +40,8 @@
 	let copying = $state(false)
 	let creating = $state(false)
 	let previewDialog = $state<ReturnType<typeof PreviewDialog>>()
+	let titleSuggestions = $state<MetadataSuggestion[]>([])
+	let artistSuggestions = $state<MetadataSuggestion[]>([])
 
 	$effect(() => {
 		async function checkStorage() {
@@ -75,6 +82,18 @@
 				}
 
 				const opfsFile = newTempOpfsFile(file)
+				if (opfsFile.kind === 'audio') {
+					let metadata: { title?: string; artist?: string } = {}
+					try {
+						const parsed = await parseBlob(file, { skipCovers: true })
+						metadata = { title: parsed.common.title, artist: parsed.common.artist }
+					} catch {
+						// The filename remains available when the file has no readable tags.
+					}
+					const suggestions = metadataSuggestions(file.name, metadata)
+					titleSuggestions = suggestions.titles
+					artistSuggestions = suggestions.artists
+				}
 				const handle = await opfs.getFileHandle(opfsFile.path, { create: true })
 				const writable = await handle.createWritable()
 				await writable.write(file)
@@ -92,6 +111,14 @@
 	})
 
 	async function createNewProject() {
+		if (
+			copying ||
+			creating ||
+			!newProjectData.title.trim() ||
+			!newProjectData.artist.trim() ||
+			!Object.values($tempOpfsFiles).some((file) => file.kind === 'audio')
+		)
+			return
 		creating = true
 		try {
 			const projectId = generateProjectId()
@@ -139,6 +166,8 @@
 					title: newProjectData.title,
 					artist: newProjectData.artist,
 					creator: newProjectData.creator,
+					parodyTitle: newProjectData.parodyTitle.trim() || undefined,
+					parodyArtist: newProjectData.parodyArtist.trim() || undefined,
 				},
 				layers,
 				audio,
@@ -165,6 +194,8 @@
 			newProjectData.title = ''
 			newProjectData.artist = ''
 			newProjectData.creator = ''
+			newProjectData.parodyTitle = ''
+			newProjectData.parodyArtist = ''
 			setLastOpenedProject(projectId)
 
 			// Navigate to editor
@@ -179,12 +210,83 @@
 </script>
 
 <section class="mb-2 space-y-1 text-pretty">
-	<h1 class="text-3xl font-semibold text-zinc-50">{t('adicionar mídia', 'add media')}</h1>
+	<h1 class="text-3xl font-semibold text-zinc-50">{t('Novo projeto', 'New project')}</h1>
+
+	<div class="space-y-3 py-4">
+		<label class="flex flex-col gap-1">
+			<span>{t('Título da música', 'Song title')}</span>
+			<input
+				class="rounded bg-zinc-800 px-4 py-2 outline outline-zinc-600 focus:outline-blue-400"
+				bind:value={newProjectData.title}
+			/>
+		</label>
+		{#if titleSuggestions.length}
+			<div class="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+				<span>{t('Sugestões:', 'Suggestions:')}</span>
+				{#each titleSuggestions as suggestion (suggestion.source)}
+					<button
+						type="button"
+						class="rounded-full border border-sky-800 bg-sky-950/40 px-2 py-1 text-sky-200 hover:bg-sky-900"
+						onclick={() => (newProjectData.title = suggestion.value)}
+					>
+						{suggestion.value}
+						<span class="text-sky-400"
+							>· {suggestion.source === 'metadata'
+								? t('metadados', 'metadata')
+								: t('arquivo', 'filename')}</span
+						>
+					</button>
+				{/each}
+			</div>
+		{/if}
+		<label class="flex flex-col gap-1">
+			<span>{t('Artista', 'Artist')}</span>
+			<input
+				class="rounded bg-zinc-800 px-4 py-2 outline outline-zinc-600 focus:outline-blue-400"
+				bind:value={newProjectData.artist}
+			/>
+		</label>
+		{#if artistSuggestions.length}
+			<div class="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+				<span>{t('Sugestões:', 'Suggestions:')}</span>
+				{#each artistSuggestions as suggestion (suggestion.source)}
+					<button
+						type="button"
+						class="rounded-full border border-sky-800 bg-sky-950/40 px-2 py-1 text-sky-200 hover:bg-sky-900"
+						onclick={() => (newProjectData.artist = suggestion.value)}
+					>
+						{suggestion.value} <span class="text-sky-400">· {t('metadados', 'metadata')}</span>
+					</button>
+				{/each}
+			</div>
+		{/if}
+		<label class="flex flex-col gap-1">
+			<span>{t('Nome da paródia (opcional)', 'Parody title (optional)')}</span>
+			<input
+				class="rounded bg-zinc-800 px-4 py-2 outline outline-zinc-600 focus:outline-blue-400"
+				bind:value={newProjectData.parodyTitle}
+			/>
+		</label>
+		<label class="flex flex-col gap-1">
+			<span>{t('Parodeador(a) (opcional)', 'Parody author (optional)')}</span>
+			<input
+				class="rounded bg-zinc-800 px-4 py-2 outline outline-zinc-600 focus:outline-blue-400"
+				bind:value={newProjectData.parodyArtist}
+			/>
+		</label>
+		<label class="flex flex-col gap-1">
+			<span>{t('Criador(a) do projeto (opcional)', 'Project creator (optional)')}</span>
+			<input
+				class="rounded bg-zinc-800 px-4 py-2 outline outline-zinc-600 focus:outline-blue-400"
+				bind:value={newProjectData.creator}
+			/>
+		</label>
+	</div>
 
 	<p class="text-lg">
 		{t(
-			'Envie pelo menos um arquivo de áudio/vídeo para começar. Você pode adicionar mais depois.',
-			'Upload at least one audio/video file to get started. You can add more later if you want.',
+			'Adicione pelo menos um arquivo de áudio. Clique nas sugestões de título e artista para preencher os campos. Você também pode adicionar imagens ou vídeos.',
+			'Add at least one audio file. Click title and artist suggestions to fill the fields. You can also add images or videos.',
 		)}
 	</p>
 
@@ -252,9 +354,13 @@
 <Button
 	primary
 	class="mt-2"
-	disabled={Object.keys($tempOpfsFiles).length === 0 || copying || creating}
+	disabled={!Object.values($tempOpfsFiles).some((file) => file.kind === 'audio') ||
+		!newProjectData.title.trim() ||
+		!newProjectData.artist.trim() ||
+		copying ||
+		creating}
 	onclick={createNewProject}
 >
-	{creating ? t('Criando...', 'Creating...') : t('Criar', 'Create')}
+	{creating ? t('Criando...', 'Creating...') : t('Criar projeto', 'Create project')}
 	<ArrowRightIcon class="size-5" weight="bold" />
 </Button>
