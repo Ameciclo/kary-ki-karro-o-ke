@@ -10,7 +10,7 @@
 		type ServiceRegistry,
 	} from '$lib/kary/services/storage'
 	import ServersManager from './ServersManager.svelte'
-	import { pluginsUi } from './plugins-panel-state.svelte'
+	import { pluginsUi, setPluginStatus, clearPluginStatus } from './plugins-panel-state.svelte'
 	import { safeExternalUrl } from '$lib/kary/plugins/external-url'
 	import PromptAssistant from './PromptAssistant.svelte'
 
@@ -27,6 +27,7 @@
 	const pendingOptions = $derived(pluginsUi.pending)
 	const busy = $derived(pluginsUi.busy)
 	const message = $derived(pluginsUi.message)
+	const job = $derived(pluginsUi.job)
 
 	function persistRegistry(): void {
 		saveServiceRegistry($state.snapshot(registry))
@@ -105,7 +106,13 @@
 		collapsedCategories = next
 	}
 
-	async function handleResult(result: PluginResult) {
+	/** Cancel pending options: clears the running marker of the waiting plugin. */
+	function cancelPending() {
+		if (pluginsUi.pending) clearPluginStatus(pluginsUi.pending.plugin.id)
+		pluginsUi.pending = null
+	}
+
+	async function handleResult(result: PluginResult, pluginId?: string) {
 		if (result.kind === 'options') {
 			pluginsUi.pending = { plugin: selected!, result }
 			pluginsUi.message = null
@@ -114,20 +121,25 @@
 		pluginsUi.pending = null
 		pluginsUi.message = { text: result.message, tone: result.tone ?? 'info' }
 		if (pluginsUi.message.tone === 'error') console.warn('[plugin]', result.message)
+		if (pluginId) {
+			setPluginStatus(pluginId, result.tone === 'error' ? 'error' : 'done')
+		}
 	}
 
 	async function execute(file?: File) {
 		if (!selected || busy) return
 		pluginsUi.busy = true
 		pluginsUi.message = null
+		setPluginStatus(selected.id, 'running')
 		try {
 			const result = await runPluginUpdate((ctx) => selected!.run({ ...params }, ctx, file))
-			await handleResult(result)
+			await handleResult(result, selected.id)
 		} catch (error) {
 			pluginsUi.message = {
 				text: error instanceof Error ? error.message : String(error),
 				tone: 'error',
 			}
+			setPluginStatus(selected.id, 'error')
 		} finally {
 			pluginsUi.busy = false
 			if (fileInput) fileInput.value = ''
@@ -138,14 +150,16 @@
 		if (!pendingOptions || busy) return
 		pluginsUi.busy = true
 		pluginsUi.message = null
+		setPluginStatus(pendingOptions.plugin.id, 'running')
 		try {
 			const result = await runPluginUpdate((ctx) => pendingOptions!.plugin.choose!(option, ctx))
-			await handleResult(result)
+			await handleResult(result, pendingOptions.plugin.id)
 		} catch (error) {
 			pluginsUi.message = {
 				text: error instanceof Error ? error.message : String(error),
 				tone: 'error',
 			}
+			if (pendingOptions) setPluginStatus(pendingOptions.plugin.id, 'error')
 		} finally {
 			pluginsUi.busy = false
 		}
@@ -227,18 +241,40 @@
 					</button>
 					{#if !collapsedCategories.has(category)}
 						{#each plugins.filter((plugin) => plugin.category === category) as plugin (plugin.id)}
+							{@const status = pluginsUi.pluginStatus[plugin.id]}
 							<button
-								class="block w-full cursor-pointer border-b border-zinc-800/70 px-3 py-3 text-left transition-colors {selectedId ===
+								class="flex w-full cursor-pointer items-center gap-2 border-b border-zinc-800/70 px-3 py-3 text-left transition-colors {selectedId ===
 								plugin.id
 									? 'bg-zinc-800/80'
 									: 'hover:bg-zinc-800/40'}"
 								disabled={busy || !!pendingOptions}
 								onclick={() => selectPlugin(plugin.id)}
 							>
-								<div class="text-sm font-medium text-zinc-100">{plugin.name}</div>
-								<div class="mt-0.5 text-[11px] text-zinc-500">
-									v{plugin.version}
-								</div>
+								{#if status?.state === 'running'}
+									<span
+										aria-label={t('executando', 'running')}
+										title={t('Executando…', 'Running…')}
+										class="size-3.5 shrink-0 animate-spin rounded-full border-2 border-sky-500 border-t-transparent"
+									></span>
+								{:else if status?.state === 'error'}
+									<span
+										aria-label={t('erro', 'error')}
+										title={t('Última execução falhou', 'Last run failed')}
+										class="size-2 shrink-0 rounded-full bg-amber-400"
+									></span>
+								{:else if status?.state === 'done'}
+									<span
+										aria-label={t('concluído', 'done')}
+										title={t('Última execução concluída', 'Last run succeeded')}
+										class="size-2 shrink-0 rounded-full bg-sky-400"
+									></span>
+								{:else}
+									<span class="size-2 shrink-0 rounded-full bg-transparent"></span>
+								{/if}
+								<span class="min-w-0 flex-1">
+									<span class="block text-sm font-medium text-zinc-100">{plugin.name}</span>
+									<span class="mt-0.5 block text-[11px] text-zinc-500">v{plugin.version}</span>
+								</span>
 							</button>
 						{/each}
 						{#each plannedPlugins.filter((plugin) => plugin.category === category) as plugin (plugin.id)}
@@ -306,7 +342,7 @@
 								<div class="text-xs font-medium text-zinc-300">{pendingOptions.result.title}</div>
 								<button
 									class="cursor-pointer text-xs text-zinc-500 hover:text-zinc-200"
-									onclick={() => (pluginsUi.pending = null)}
+									onclick={cancelPending}
 								>
 									{t('Cancelar', 'Cancel')}
 								</button>
@@ -444,6 +480,33 @@
 								'Running on the server — do not close this tab/page until it finishes. (You can switch tabs inside the editor; the result will be here when you come back.)',
 							)}
 						</div>
+						{#if job}
+							<div class="mt-2 space-y-1">
+								<div
+									class="h-2 w-full overflow-hidden rounded-full border border-zinc-700 bg-zinc-900"
+									role="progressbar"
+									aria-valuemin="0"
+									aria-valuemax="100"
+									aria-valuenow={job.progress != null ? Math.round(job.progress * 100) : undefined}
+								>
+									<div
+										class="h-full rounded-full bg-sky-600 transition-[width] duration-300"
+										style="width: {job.progress != null ? Math.round(job.progress * 100) : 0}%"
+									></div>
+								</div>
+								<p role="status" class="text-[11px] text-zinc-400">
+									{#if job.state === 'queued'}
+										{t('Na fila', 'Queued')}{job.queuedAhead != null
+											? ` · ${job.queuedAhead} ${t('à frente', 'ahead')}`
+											: ''}
+									{:else}
+										{t('executando', 'running')}{job.progress != null
+											? ` · ${Math.round(job.progress * 100)}%`
+											: ''}{job.note ? ` · ${job.note}` : ''}
+									{/if}
+								</p>
+							</div>
+						{/if}
 					{:else if selected?.service}
 						<div
 							class="mt-4 rounded border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-[11px] text-zinc-500"

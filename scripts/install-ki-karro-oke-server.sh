@@ -165,7 +165,8 @@ def run_separate(input_path: Path, model: str, params: dict, out: Path, progress
         sep = Separator(model_file_dir=str(MODELS / "uvr"), output_dir=str(out))
         sep.load_model(model)
 
-    progress(0.35, "separando")
+    progress(0.05, "carregando modelo UVR (1ª vez baixa ~66 MB)")
+    progress(0.4, "separando voz e instrumental")
     produced = sep.separate(str(input_path))
     if not produced:
         raise RuntimeError("o separador não gerou arquivos")
@@ -217,7 +218,7 @@ def run_align(input_path: Path, model: str, params: dict, out: Path, progress: P
         raise RuntimeError("alinhamento precisa da letra em params.text")
     language = str(params.get("language") or "pt")
 
-    progress(0.10, "carregando modelo whisper (1ª vez baixa)")
+    progress(0.10, "carregando modelo whisper base (1ª vez baixa ~140 MB)")
     if model not in _align_model_cache:
         _align_model_cache[model] = stable_whisper.load_model(model)
     st_model = _align_model_cache[model]
@@ -267,7 +268,8 @@ _transcribe_model_cache: dict[str, Any] = {}
 def run_transcribe(input_path: Path, model: str, params: dict, out: Path, progress: ProgressFn) -> list:
     from faster_whisper import WhisperModel
 
-    progress(0.1, "carregando modelo (1ª vez baixa)")
+    size_hint = {"small": "~466 MB", "medium": "~1,5 GB"}.get(model, "")
+    progress(0.1, f"carregando modelo whisper {model} (1ª vez baixa {size_hint})")
     if model not in _transcribe_model_cache:
         _transcribe_model_cache[model] = WhisperModel(
             model, device="auto", compute_type="int8", download_root=str(MODELS / "hf")
@@ -334,11 +336,23 @@ def run_download(input_path: Optional[Path], model: str, params: dict, out: Path
         raise RuntimeError("params.url deve começar com http:// ou https://")
 
     progress(0.08, "baixando")
+    def _ydl_hook(d):
+        # Barra real: yt-dlp reporta bytes baixados/total por arquivo.
+        status = d.get("status")
+        if status == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate")
+            done = d.get("downloaded_bytes") or 0
+            if total:
+                progress(0.08 + 0.77 * min(1.0, done / total),
+                         f"baixando · {done / 1e6:.1f}/{total / 1e6:.1f} MB")
+        elif status == "finished":
+            progress(0.85, "convertendo para WAV")
     ydl_opts = {
         "format": "bestaudio/best",
         "outtmpl": str(out / "baixa.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
+        "progress_hooks": [_ydl_hook],
     }
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         ydl.extract_info(url, download=True)

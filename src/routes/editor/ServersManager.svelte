@@ -218,6 +218,34 @@
 	</h4>
 
 	{#if registry.servers.length === 0}
+		<details class="mb-2 rounded border border-zinc-700 bg-zinc-800/40 px-3 py-2" open>
+			<summary class="cursor-pointer font-medium text-zinc-200">
+				{t('Como instalar o servidor local?', 'How to install the local server?')}
+			</summary>
+			<div class="mt-2 space-y-1.5 text-zinc-400">
+				<p>
+					{t(
+						'Requisitos: Docker + ~10 GB livres. Na pasta do projeto, rode o instalador — ele gera e sobe tudo:',
+						'Requirements: Docker + ~10 GB free. In the project folder, run the installer — it generates and starts everything:',
+					)}
+				</p>
+				<code class="block rounded bg-zinc-950 px-2 py-1 text-[11px] text-sky-200">
+					bash scripts/install-ki-karro-oke-server.sh
+				</code>
+				<p>
+					{t(
+						'Ele imprime um token. Depois cadastre aqui: URL http://localhost:8000 e o token. Guia completo em docs/INSTALACAO.md.',
+						'It prints a token. Then register it here: URL http://localhost:8000 and the token. Full guide at docs/INSTALACAO.md.',
+					)}
+				</p>
+				<p class="text-zinc-500">
+					{t(
+						'GPU NVIDIA: acrescente --gpu (exige NVIDIA Container Toolkit).',
+						'NVIDIA GPU: add --gpu (requires NVIDIA Container Toolkit).',
+					)}
+				</p>
+			</div>
+		</details>
 		<p class="mb-2 text-zinc-500">
 			{t(
 				'Nenhum ainda. Ex.: http://localhost:8000 (instalador em scripts/install-ki-karro-oke-server.sh).',

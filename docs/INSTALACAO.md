@@ -1,0 +1,106 @@
+# Instalação do Ki-Karro-Okê (Linux)
+
+Este guia cobre a **primeira instalação**: o editor no navegador e o servidor
+local opcional de processamento (separação de voz, transcrição, alinhamento,
+download e geração de capas com IA).
+
+O editor funciona **sem nenhum servidor** — ele é local-first (letra, sincronia,
+prévia e exportação). O servidor só é necessário para os plugins marcados como
+"usa o servidor local".
+
+## 1. Requisitos
+
+| Item | Mínimo | Observações |
+| --- | --- | --- |
+| Navegador | Chrome/Chromium ou Firefox recentes | Precisa de acesso a `localhost` |
+| Node/Bun | Bun ≥ 1.x (ou Node ≥ 20) | Para rodar o editor em desenvolvimento |
+| Docker | Docker Engine + plugin `compose` | Só para o servidor de processamento |
+| Disco | ~10 GB livres | Imagens + modelos (DreamShaper ~5 GB, Ollama ~2 GB, Whisper ~0,5 GB) |
+| Memória | 8 GB de RAM | Geração de capa em CPU usa bastante RAM |
+
+Verifique o Docker:
+
+```bash
+docker --version
+docker compose version
+```
+
+Se o `docker` pedir permissões, adicione seu usuário ao grupo docker
+(`sudo usermod -aG docker $USER`) e **faça login de novo**, ou rode os comandos
+com `sudo`.
+
+## 2. Rodar o editor
+
+Na pasta do projeto:
+
+```bash
+bun install
+bun run dev
+```
+
+Abra o endereço mostrado no terminal (normalmente `http://localhost:5173`).
+
+## 3. Instalar o servidor de processamento (opcional, recomendado)
+
+Na pasta do projeto, um único comando gera e sobe tudo
+(FastAPI + yt-dlp + Ollama) via Docker Compose:
+
+```bash
+bash scripts/install-ki-karro-oke-server.sh
+```
+
+- O script reutiliza o token de instalações anteriores (fica em
+  `ki-karro-oke-server/.env`).
+- Ao final ele imprime o **token** — guarde-o.
+- Para regenerar mais tarde (novos serviços), rode o mesmo comando de novo.
+
+**GPU NVIDIA (opcional):** acelera bastante a geração de capas. Exige drivers
+NVIDIA + [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html):
+
+```bash
+bash scripts/install-ki-karro-oke-server.sh --gpu
+```
+
+Sem GPU, tudo funciona — a capa apenas leva alguns minutos por imagem.
+
+## 4. Conectar o editor ao servidor
+
+1. No editor, abra a aba **Plugins**.
+2. Clique em **▸ servidores** (canto superior direito).
+3. Preencha: **Nome** (ex.: "Servidor local"), **URL** `http://localhost:8000` e
+   o **token** do passo anterior.
+4. Clique em **Adicionar** e depois em **Testar** — deve aparecer a latência em
+   verde.
+
+## 5. Baixar os modelos com antecedência
+
+Os modelos são baixados **na primeira utilização** de cada serviço, dentro do
+contêiner (não no terminal). Para baixar tudo de uma vez, com barra de
+progresso:
+
+1. Em **▸ servidores**, clique em **Instalar modelos** no seu servidor.
+2. Confirme (~7–8 GB no total). O relatório detalhado fica em
+   "tarefas e resultados".
+
+Isso evita esperas na primeira separação/transcrição/capa.
+
+## 6. Verificação rápida
+
+- **Testar** no painel de servidores → latência verde.
+- **Instalar modelos** → barra avança por etapa e termina em azul.
+- Plugins → **Separar voz** ou **Gerar capa** → a lista lateral mostra o
+  spinner girando e a barra de progresso com a fase atual
+  (ex.: "baixando · 12,4/66 MB" ou "gerando imagem · passo 14/25").
+
+## Solução de problemas
+
+- **"Serviço desconhecido"** ao usar um plugin → a instalação local é antiga.
+  Rode de novo `bash scripts/install-ki-karro-oke-server.sh` (o token é mantido)
+  e aguarde o rebuild.
+- **Ollama indisponível** → o contêiner do Ollama não subiu:
+  `cd ki-karro-oke-server && docker compose --profile image up -d`.
+- **Disco cheio** → os modelos ficam em volumes Docker (`kikarro-models`,
+  `kikarro-ollama`) e não são rebaixados. Libere espaço antes de reinstalar.
+- **Porta 8000 ocupada** → pare o serviço que a usa, ou edite
+  `ki-karro-oke-server/docker-compose.yml` e a URL cadastrada no editor.
+- Documentação da API do servidor: `http://localhost:8000/docs`.
