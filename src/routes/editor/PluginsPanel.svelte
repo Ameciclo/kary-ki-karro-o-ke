@@ -336,11 +336,21 @@
 					{#if !selected.fileInput}
 						<div class="mt-5">
 							<button
-								class="cursor-pointer rounded bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 transition-colors hover:bg-white disabled:opacity-50"
+								class="inline-flex cursor-pointer items-center gap-2 rounded bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 transition-colors hover:bg-white disabled:opacity-50"
 								disabled={busy}
 								onclick={() => execute()}
 							>
-								{busy ? t('Executando…', 'Running…') : t('Executar', 'Run')}
+								{#if busy}
+									<span
+										aria-hidden="true"
+										class="size-4 animate-spin rounded-full border-2 border-zinc-400 border-t-zinc-900"
+									></span>
+								{/if}
+								{busy
+									? selected.id === 'audio.download-music' && !String(params.url ?? '').trim()
+										? t('Buscando…', 'Searching…')
+										: t('Executando…', 'Running…')
+									: t('Executar', 'Run')}
 							</button>
 						</div>
 					{/if}

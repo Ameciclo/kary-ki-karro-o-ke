@@ -58,6 +58,7 @@
 	let downloadName = $state('')
 	let downloadUrl = $state('')
 	let downloadBusy = $state(false)
+	let searching = $state(false)
 	let downloadStatus = $state('')
 	let downloadError = $state('')
 	let searchResults = $state<DownloadSearchResult[]>([])
@@ -115,7 +116,9 @@
 			return
 		}
 		downloadBusy = true
+		searching = true
 		downloadError = ''
+		downloadStatus = t('Buscando músicas…', 'Searching for music…')
 		searchResults = []
 		try {
 			searchResults = await searchSources(server, downloadName.trim())
@@ -123,9 +126,11 @@
 				? ''
 				: t('Nenhum resultado encontrado.', 'No results found.')
 		} catch (error) {
+			downloadStatus = ''
 			downloadError = error instanceof Error ? error.message : String(error)
 		} finally {
 			downloadBusy = false
+			searching = false
 		}
 	}
 
@@ -540,9 +545,14 @@
 			<div class="flex flex-wrap gap-2">
 				<button
 					type="button"
-					class="rounded bg-zinc-700 px-3 py-2 disabled:opacity-50"
+					class="inline-flex items-center gap-2 rounded bg-zinc-700 px-3 py-2 disabled:opacity-50"
 					disabled={downloadBusy || copying || creating || !downloadName.trim()}
-					onclick={searchMusic}>{t('Buscar', 'Search')}</button
+					onclick={searchMusic}
+					>{#if searching}<span
+							aria-hidden="true"
+							class="size-4 animate-spin rounded-full border-2 border-zinc-500 border-t-white"
+						></span>{/if}
+					{searching ? t('Buscando…', 'Searching…') : t('Buscar', 'Search')}</button
 				>
 				<button
 					type="button"
