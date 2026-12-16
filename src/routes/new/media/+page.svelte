@@ -29,6 +29,7 @@
 	import PreviewDialog from './PreviewDialog.svelte'
 	import { resolve } from '$app/paths'
 	import { parseBlob } from 'music-metadata'
+	import { canCreateProject } from '../validation'
 	import { onDestroy } from 'svelte'
 	import ServersManager from '../../editor/ServersManager.svelte'
 	import { loadServiceRegistry } from '$lib/kary/services/storage'
@@ -255,12 +256,11 @@
 
 	async function createNewProject() {
 		if (
-			copying ||
-			downloadBusy ||
-			creating ||
-			!newProjectData.title.trim() ||
-			!newProjectData.artist.trim() ||
-			!Object.values($tempOpfsFiles).some((file) => file.kind === 'audio')
+			!canCreateProject(
+				newProjectData.title,
+				newProjectData.artist,
+				copying || downloadBusy || creating,
+			)
 		)
 			return
 		creating = true
@@ -413,27 +413,54 @@
 				{/each}
 			</div>
 		{/if}
-		<label class="flex flex-col gap-1">
-			<span>{t('Nome da paródia (opcional)', 'Parody title (optional)')}</span>
-			<input
-				class="rounded bg-zinc-800 px-4 py-2 outline outline-zinc-600 focus:outline-blue-400"
-				bind:value={newProjectData.parodyTitle}
-			/>
-		</label>
-		<label class="flex flex-col gap-1">
-			<span>{t('Parodeador(a) (opcional)', 'Parody author (optional)')}</span>
-			<input
-				class="rounded bg-zinc-800 px-4 py-2 outline outline-zinc-600 focus:outline-blue-400"
-				bind:value={newProjectData.parodyArtist}
-			/>
-		</label>
-		<label class="flex flex-col gap-1">
-			<span>{t('Criador(a) do projeto (opcional)', 'Project creator (optional)')}</span>
-			<input
-				class="rounded bg-zinc-800 px-4 py-2 outline outline-zinc-600 focus:outline-blue-400"
-				bind:value={newProjectData.creator}
-			/>
-		</label>
+		<details class="rounded border border-zinc-700 bg-zinc-900 p-3">
+			<summary class="cursor-pointer text-sm font-medium"
+				>{t('Campos adicionais (paródia)', 'Additional fields (parody)')}</summary
+			>
+			<div class="mt-3 space-y-3">
+				<label class="flex flex-col gap-1">
+					<span>{t('Nome da paródia (opcional)', 'Parody title (optional)')}</span>
+					<input
+						class="rounded bg-zinc-800 px-4 py-2 outline outline-zinc-600 focus:outline-blue-400"
+						bind:value={newProjectData.parodyTitle}
+					/>
+				</label>
+				<label class="flex flex-col gap-1">
+					<span>{t('Parodeador(a) (opcional)', 'Parody author (optional)')}</span>
+					<input
+						class="rounded bg-zinc-800 px-4 py-2 outline outline-zinc-600 focus:outline-blue-400"
+						bind:value={newProjectData.parodyArtist}
+					/>
+				</label>
+				<label class="flex flex-col gap-1">
+					<span>{t('Criador(a) do projeto (opcional)', 'Project creator (optional)')}</span>
+					<input
+						class="rounded bg-zinc-800 px-4 py-2 outline outline-zinc-600 focus:outline-blue-400"
+						bind:value={newProjectData.creator}
+					/>
+				</label>
+			</div>
+		</details>
+	</div>
+
+	<div class="mt-4">
+		<p class="mb-2 text-sm text-zinc-400">
+			{t(
+				'A mídia é opcional: adicione um arquivo agora ou depois no editor.',
+				'Media is optional: add a file now or later in the editor.',
+			)}
+		</p>
+		<input
+			type="file"
+			accept="audio/*,video/*,image/*"
+			class="hidden"
+			bind:files
+			bind:this={fileInput}
+		/>
+		<Button onclick={() => fileInput?.click()} disabled={copying || creating || downloadBusy}>
+			<PlusIcon class="size-5" weight="bold" />
+			{t('Adicionar arquivo', 'Add file')}
+		</Button>
 	</div>
 
 	<details class="my-4 rounded border border-zinc-700 bg-zinc-900 p-3">
@@ -517,13 +544,6 @@
 		</div>
 	</details>
 
-	<p class="text-lg">
-		{t(
-			'Adicione pelo menos um arquivo de áudio. Clique nas sugestões de título e artista para preencher os campos. Você também pode adicionar imagens ou vídeos.',
-			'Add at least one audio file. Click title and artist suggestions to fill the fields. You can also add images or videos.',
-		)}
-	</p>
-
 	{#if availableStorage == null}
 		<p>{t('Verificando armazenamento disponível...', 'Checking available storage...')}</p>
 	{:else}
@@ -572,32 +592,14 @@
 
 <PreviewDialog bind:this={previewDialog} />
 
-<input
-	type="file"
-	accept="audio/*,video/*,image/*"
-	class="hidden"
-	bind:files
-	bind:this={fileInput}
-/>
-
-<Button
-	onclick={() => fileInput?.click()}
-	disabled={copying || creating || downloadBusy}
-	class="mt-8"
->
-	<PlusIcon class="size-5" weight="bold" />
-	{t('Adicionar', 'Add')}
-</Button>
-
 <Button
 	primary
 	class="mt-2"
-	disabled={!Object.values($tempOpfsFiles).some((file) => file.kind === 'audio') ||
-		!newProjectData.title.trim() ||
-		!newProjectData.artist.trim() ||
-		copying ||
-		downloadBusy ||
-		creating}
+	disabled={!canCreateProject(
+		newProjectData.title,
+		newProjectData.artist,
+		copying || downloadBusy || creating,
+	)}
 	onclick={createNewProject}
 >
 	{creating ? t('Criando...', 'Creating...') : t('Criar projeto', 'Create project')}
