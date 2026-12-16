@@ -469,6 +469,124 @@ register_service("cover-prompt", "Sugerir prompt de capa (Ollama)", [
 ], run_cover_prompt, needs_file=False)
 
 
+# --- Instalação antecipada dos modelos ---------------------------------------
+# Baixa tudo com progresso por etapa, para o primeiro uso de cada serviço não
+# "travar" em silêncio. O Ollama reporta bytes reais; os demais, etapas.
+
+_INSTALL_STEPS: list[dict] = [
+    {
+        "id": "separate",
+        "label": "Separação vocal (MDX-Net Inst HQ 5)",
+        "weight": 0.03,
+        "run": lambda: _install_separate(),
+    },
+    {
+        "id": "align",
+        "label": "Alinhamento (Whisper base)",
+        "weight": 0.05,
+        "run": lambda: _install_align(),
+    },
+    {
+        "id": "transcribe",
+        "label": "Transcrição (Whisper small)",
+        "weight": 0.06,
+        "run": lambda: _install_transcribe(),
+    },
+    {
+        "id": "cover",
+        "label": "Capa (DreamShaper 8 · vários GB)",
+        "weight": 0.51,
+        "run": lambda: _install_cover(),
+    },
+    {
+        "id": "cover-prompt",
+        "label": "Sugestão de prompt (Ollama qwen2.5:3b · ~2 GB)",
+        "weight": 0.35,
+        "run": lambda: _install_ollama(),
+    },
+]
+
+
+def _install_separate() -> None:
+    tmp = DATA / "tmp-install"
+    tmp.mkdir(parents=True, exist_ok=True)
+    try:
+        from audio_separator import Separator as _OldSeparator
+        _OldSeparator(model_filename="UVR-MDX-NET-Inst_HQ_5.onnx",
+                      model_file_dir=str(MODELS / "uvr"), output_dir=str(tmp))
+    except (ImportError, TypeError):
+        from audio_separator.separator import Separator
+        sep = Separator(model_file_dir=str(MODELS / "uvr"), output_dir=str(tmp))
+        sep.load_model("UVR-MDX-NET-Inst_HQ_5.onnx")
+
+
+def _install_align() -> None:
+    import stable_whisper
+    stable_whisper.load_model("base")
+
+
+def _install_transcribe() -> None:
+    from faster_whisper import WhisperModel
+    WhisperModel("small", device="auto", compute_type="int8", download_root=str(MODELS / "hf"))
+
+
+def _install_cover() -> None:
+    import torch
+    from diffusers import StableDiffusionPipeline
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    StableDiffusionPipeline.from_pretrained(
+        "Lykon/dreamshaper-8", cache_dir=str(MODELS / "huggingface"),
+        torch_dtype=torch.float16 if device == "cuda" else torch.float32,
+        use_safetensors=True,
+    )
+
+
+def _install_ollama() -> None:
+    url = os.environ.get("KIKARRO_OLLAMA_URL", "http://ollama:11434").rstrip("/")
+    pull = urllib.request.Request(url + "/api/pull",
+        data=json.dumps({"model": "qwen2.5:3b", "stream": True}).encode("utf-8"),
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(pull, timeout=3600) as response:
+        for line in response:
+            try:
+                chunk = json.loads(line.decode("utf-8"))
+            except ValueError:
+                continue
+            if chunk.get("error"):
+                raise RuntimeError(str(chunk["error"])[:300])
+
+
+def run_install_models(input_path: Optional[Path], model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+    import gc
+    import torch
+
+    wanted = params.get("steps")
+    steps = [s for s in _INSTALL_STEPS if not wanted or s["id"] in wanted]
+    report: list[dict] = []
+    accumulated = 0.0
+    total_weight = sum(s["weight"] for s in steps) or 1.0
+    for step in steps:
+        progress(min(0.98, accumulated / total_weight), f"baixando {step['label']}")
+        ok, error = True, None
+        try:
+            step["run"]()
+        except Exception as exc:  # noqa: BLE001 — relatório continua com os demais
+            ok, error = False, str(exc)[:300]
+        report.append({"id": step["id"], "ok": ok, "error": error})
+        accumulated += step["weight"] / total_weight
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    progress(1.0, "instalação concluída")
+    (out / "install.json").write_text(json.dumps({"steps": report}, ensure_ascii=False), encoding="utf-8")
+    return ["install.json"]
+
+
+register_service("install-models", "Instalar/baixar modelos com antecedência", [
+    {"id": "all", "label": "Todos os modelos (~7–8 GB)", "installed": True}
+], run_install_models, needs_file=False)
+
+
 # ---------------------------------------------------------------------------
 # Fila de trabalhos
 # ---------------------------------------------------------------------------
