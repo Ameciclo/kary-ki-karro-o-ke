@@ -30,6 +30,7 @@
 	import { resolve } from '$app/paths'
 	import { parseBlob } from 'music-metadata'
 	import { canCreateProject } from '../validation'
+	import { saveWizard } from '$lib/kary/wizard'
 	import { onDestroy } from 'svelte'
 	import ServersManager from '../../editor/ServersManager.svelte'
 	import { loadServiceRegistry } from '$lib/kary/services/storage'
@@ -254,7 +255,7 @@
 		copy()
 	})
 
-	async function createNewProject() {
+	async function createNewProject(withWizard = false) {
 		if (
 			!canCreateProject(
 				newProjectData.title,
@@ -341,6 +342,18 @@
 			newProjectData.parodyTitle = ''
 			newProjectData.parodyArtist = ''
 			setLastOpenedProject(projectId)
+			if (withWizard) {
+				try {
+					saveWizard(projectId, { step: 0, open: true })
+				} catch {
+					toast.error(
+						t(
+							'Não foi possível salvar o progresso do assistente.',
+							'Could not save wizard progress.',
+						),
+					)
+				}
+			}
 
 			// Navigate to editor
 			await goto(resolve('/editor'))
@@ -600,8 +613,20 @@
 		newProjectData.artist,
 		copying || downloadBusy || creating,
 	)}
-	onclick={createNewProject}
+	onclick={() => createNewProject(false)}
 >
-	{creating ? t('Criando...', 'Creating...') : t('Criar projeto', 'Create project')}
+	{creating ? t('Criando...', 'Creating...') : t('Criar e abrir editor', 'Create and open editor')}
+	<ArrowRightIcon class="size-5" weight="bold" />
+</Button>
+<Button
+	class="mt-2"
+	disabled={!canCreateProject(
+		newProjectData.title,
+		newProjectData.artist,
+		copying || downloadBusy || creating,
+	)}
+	onclick={() => createNewProject(true)}
+>
+	{t('Continuar com assistente', 'Continue with wizard')}
 	<ArrowRightIcon class="size-5" weight="bold" />
 </Button>

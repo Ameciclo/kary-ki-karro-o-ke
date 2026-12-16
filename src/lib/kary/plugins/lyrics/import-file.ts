@@ -1,5 +1,6 @@
-import { looksLikeLrc, parseLrc } from '$lib/kary/lyrics/lrc'
-import type { KaryPlugin, PluginContext, PluginResult } from '../types'
+import { looksLikeLrc, parseLrc } from '../../lyrics/lrc'
+import type { KaryPlugin, PluginContext, PluginOption, PluginResult } from '../types'
+import type { ActiveLyrics, LineTiming } from '$lib/kary/kary'
 
 function isTextFile(file: File): boolean {
 	const name = file.name.toLowerCase()
@@ -27,22 +28,41 @@ export const importLyricsFilePlugin: KaryPlugin = {
 			return { kind: 'message', message: 'O arquivo está vazio.', tone: 'error' }
 		}
 
+		let text = content
+		let timings: LineTiming[] | undefined
+		let message = 'Texto importado. Os tempos existentes foram remapeados por linha.'
 		if (looksLikeLrc(content)) {
 			const doc = parseLrc(content)
-			ctx.applyLyrics(ctx.activeLyrics, doc.text, doc.timings.length ? doc.timings : undefined)
+			text = doc.text
+			timings = doc.timings.length ? doc.timings : undefined
 			const words = doc.hasWordTimings ? ' (com tempos por palavra)' : ''
-			return {
-				kind: 'message',
-				message: `Importado LRC: ${doc.timings.length} linha(s) sincronizada(s)${words}.`,
-				tone: 'success',
-			}
+			message = `Importado LRC: ${doc.timings.length} linha(s) sincronizada(s)${words}.`
 		}
-
-		ctx.applyLyrics(ctx.activeLyrics, content)
+		if (!text.trim())
+			return { kind: 'message', message: 'O arquivo não contém letra.', tone: 'error' }
 		return {
-			kind: 'message',
-			message: 'Texto importado. Os tempos existentes foram remapeados por linha.',
-			tone: 'success',
+			kind: 'options',
+			title: `Confirmar importação para ${ctx.activeLyrics === 'parody' ? 'paródia' : 'original'}?`,
+			hint: `Prévia: ${text.slice(0, 1000)}${text.length > 1000 ? '…' : ''}`,
+			options: [
+				{
+					id: 'apply',
+					title: 'Aplicar letra e tempos disponíveis',
+					data: { which: ctx.activeLyrics, text, timings, message },
+				},
+				{ id: 'cancel', title: 'Cancelar', data: null },
+			],
 		}
+	},
+	choose(option: PluginOption, ctx: PluginContext): PluginResult {
+		if (option.id === 'cancel') return { kind: 'message', message: 'Importação cancelada.' }
+		const data = option.data as {
+			which: ActiveLyrics
+			text: string
+			timings?: LineTiming[]
+			message: string
+		}
+		ctx.applyLyrics(data.which, data.text, data.timings)
+		return { kind: 'message', message: data.message, tone: 'success' }
 	},
 }

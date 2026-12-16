@@ -11,6 +11,7 @@
 	import ServersManager from './ServersManager.svelte'
 	import { pluginsUi } from './plugins-panel-state.svelte'
 
+	let { initialPluginId = '' }: { initialPluginId?: string } = $props()
 	let selectedId = $state(plugins[0]?.id ?? '')
 	let params = $state<Record<string, PluginValue>>({})
 	let fileInput: HTMLInputElement | undefined = $state()
@@ -63,6 +64,7 @@
 		// Returning to the panel mid-flow: bring back the plugin that was
 		// waiting on the user (its options are in module state).
 		if (pluginsUi.pending) selectedId = pluginsUi.pending.plugin.id
+		else if (initialPluginId) selectedId = initialPluginId
 		resetParams({ keepPending: !!pluginsUi.pending })
 	})
 
@@ -82,6 +84,7 @@
 	}
 
 	function selectPlugin(id: string) {
+		if (busy || pendingOptions) return
 		selectedId = id
 		resetParams()
 	}
@@ -178,6 +181,7 @@
 					plugin.id
 						? 'bg-zinc-800/80'
 						: 'hover:bg-zinc-800/40'}"
+					disabled={busy || !!pendingOptions}
 					onclick={() => selectPlugin(plugin.id)}
 				>
 					<div class="text-sm font-medium text-zinc-100">{plugin.name}</div>
@@ -253,7 +257,7 @@
 							{/each}
 							{#if pendingOptions.result.hint}
 								<p
-									class="mt-3 rounded border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-[11px] leading-relaxed text-zinc-400"
+									class="mt-3 rounded border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-[11px] leading-relaxed whitespace-pre-wrap text-zinc-400"
 								>
 									{pendingOptions.result.hint}
 								</p>
@@ -323,14 +327,18 @@
 				{/if}
 
 				{#if busy}
-					<div class="mt-4 rounded border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+					<div
+						class="mt-4 rounded border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"
+					>
 						{t(
 							'Executando no servidor — não feche esta aba/página até terminar. (Você pode trocar de aba aqui dentro; o resultado aparece quando voltar.)',
 							'Running on the server — do not close this tab/page until it finishes. (You can switch tabs inside the editor; the result will be here when you come back.)',
 						)}
 					</div>
 				{:else if selected?.service}
-					<div class="mt-4 rounded border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-[11px] text-zinc-500">
+					<div
+						class="mt-4 rounded border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-[11px] text-zinc-500"
+					>
 						{t(
 							'Este plugin usa o servidor local. Durante a execução, não feche a página; você pode trocar de aba no editor e voltar aqui para ver o resultado.',
 							'This plugin uses the local server. While it runs, do not close the page; you can switch editor tabs and come back here to see the result.',
