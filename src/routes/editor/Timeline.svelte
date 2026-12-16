@@ -28,6 +28,7 @@
 	import CountdownTrack from './timeline/CountdownTrack.svelte'
 	import CountdownPopup from './timeline/CountdownPopup.svelte'
 	import TempoPopup from './timeline/TempoPopup.svelte'
+	import VoiceRecorder from './VoiceRecorder.svelte'
 	import TextTIcon from 'phosphor-svelte/lib/TextTIcon'
 	import ArrowsHorizontalIcon from 'phosphor-svelte/lib/ArrowsHorizontalIcon'
 	import TimerIcon from 'phosphor-svelte/lib/TimerIcon'
@@ -405,6 +406,7 @@
 				<PlayIcon class="size-5" weight="fill" />
 			{/if}
 		</button>
+		<VoiceRecorder />
 
 		<!-- Fast forward -->
 		<button
