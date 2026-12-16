@@ -6,6 +6,7 @@
 		addMediaFile,
 		appSettings,
 		editorState,
+		markDirty,
 		pausePlayback,
 		pushUndo,
 		startPlayback,
@@ -23,11 +24,16 @@
 	let takeProject = $state('')
 	let takeStart = $state(0)
 	let adjustment = $state(0)
+	let videoMode = $state(false)
+	let videoTake = $state<Blob | null>(null)
+	let videoUrl = $state('')
 	let recorder: MediaRecorder | null = null
+	let videoRecorder: MediaRecorder | null = null
 	let stream: MediaStream | null = null
 	let cancelled = false
 	let mounted = true
 	let chunks: Blob[] = []
+	let videoChunks: Blob[] = []
 	let recordedProject = ''
 	let startPosition = 0
 	let recordingWallTime = 0
@@ -40,6 +46,15 @@
 		}
 		const url = URL.createObjectURL(take)
 		takeUrl = url
+		return () => URL.revokeObjectURL(url)
+	})
+	$effect(() => {
+		if (!videoTake) {
+			videoUrl = ''
+			return
+		}
+		const url = URL.createObjectURL(videoTake)
+		videoUrl = url
 		return () => URL.revokeObjectURL(url)
 	})
 
@@ -98,7 +113,7 @@
 		error = ''
 		const requestedProject = editorState.projectId
 		try {
-			const requested = await navigator.mediaDevices.getUserMedia({ audio: true })
+			const requested = await navigator.mediaDevices.getUserMedia({ audio: true, video: videoMode })
 			if (!mounted || cancelled || requestedProject !== editorState.projectId) {
 				requested.getTracks().forEach((track) => track.stop())
 				if (mounted && !cancelled)
@@ -114,9 +129,51 @@
 			recordedProject = editorState.projectId
 			startPosition = Math.max(0, editorState.currentTime)
 			chunks = []
+			videoChunks = []
 			finishReason = ''
-			const activeRecorder = new MediaRecorder(requested)
+			const activeRecorder = new MediaRecorder(new MediaStream(requested.getAudioTracks()))
+			const activeVideo = videoMode
+				? new MediaRecorder(new MediaStream(requested.getVideoTracks()))
+				: null
 			recorder = activeRecorder
+			videoRecorder = activeVideo
+			let audioFinished = false
+			let videoFinished = !activeVideo
+			const finish = () => {
+				if (!audioFinished || !videoFinished) return
+				release()
+				recorder = null
+				videoRecorder = null
+				recording = false
+				finalizing = false
+				if (!mounted) return
+				if (chunks.length && (!activeVideo || videoChunks.length)) {
+					take = new Blob(chunks, { type: activeRecorder.mimeType || 'audio/webm' })
+					videoTake = activeVideo
+						? new Blob(videoChunks, { type: activeVideo.mimeType || 'video/webm' })
+						: null
+					takeProject = recordedProject
+					takeStart = startPosition
+					adjustment = 0
+				} else {
+					error = t('A gravação ficou incompleta.', 'The recording was incomplete.')
+				}
+				if (finishReason) error = finishReason
+			}
+			if (activeVideo) {
+				activeVideo.ondataavailable = (event) => {
+					if (event.data.size) videoChunks.push(event.data)
+				}
+				activeVideo.onerror = () => {
+					finishReason = t('Erro ao gravar a câmera.', 'Camera recording failed.')
+					stop()
+				}
+				activeVideo.onstop = () => {
+					videoFinished = true
+					if (activeRecorder.state === 'recording') stop()
+					finish()
+				}
+			}
 			activeRecorder.ondataavailable = (event) => {
 				if (event.data.size) chunks.push(event.data)
 			}
@@ -124,29 +181,20 @@
 				error = t('Erro ao gravar o microfone.', 'Microphone recording failed.')
 			}
 			activeRecorder.onstop = () => {
-				release()
-				recorder = null
-				recording = false
-				finalizing = false
-				if (!mounted) return
-				if (chunks.length) {
-					take = new Blob(chunks, { type: activeRecorder.mimeType || 'audio/webm' })
-					takeProject = recordedProject
-					takeStart = startPosition
-					adjustment = 0
-				} else {
-					error = t('A gravação ficou vazia.', 'The recording was empty.')
-				}
-				if (finishReason) error = finishReason
+				audioFinished = true
+				if (activeVideo?.state === 'recording') activeVideo.stop()
+				finish()
 			}
 			requested
-				.getAudioTracks()
+				.getTracks()
 				.forEach((track) => track.addEventListener('ended', stop, { once: true }))
+			activeVideo?.start()
 			activeRecorder.start()
 			recordingWallTime = performance.now()
 			startPlayback()
 			recording = true
 		} catch (cause) {
+			if (videoRecorder?.state === 'recording') videoRecorder.stop()
 			release()
 			error = cause instanceof Error ? cause.message : String(cause)
 		} finally {
@@ -159,6 +207,7 @@
 			recording = false
 			finalizing = true
 			recorder.stop()
+			if (videoRecorder?.state === 'recording') videoRecorder.stop()
 			if (editorState.playing) pausePlayback()
 		}
 	}
@@ -189,7 +238,38 @@
 				)
 			pushUndo()
 			await addMediaFile(new File([wav], `voz-${Date.now()}.wav`, { type: 'audio/wav' }))
+			if (videoTake) {
+				if (capturedProject !== editorState.projectId)
+					throw new Error(
+						t(
+							'Projeto mudou após adicionar o áudio; vídeo não adicionado.',
+							'Project changed after audio import; video was not added.',
+						),
+					)
+				const before = new Set(editorState.project?.layers ?? [])
+				const extension = videoTake.type.includes('mp4') ? 'mp4' : 'webm'
+				await addMediaFile(
+					new File([videoTake], `video-${Date.now()}.${extension}`, { type: videoTake.type }),
+				)
+				const layer = editorState.project?.layers.find(
+					(item) => !before.has(item) && item.kind === 'video',
+				)
+				if (layer?.kind === 'video') {
+					layer.startTime = takeStart + Number(adjustment || 0)
+					layer.volume = 0
+					editorState.videoStartTimes.set(layer.path, layer.startTime)
+					const element = editorState.videoElements.get(layer.path)
+					if (element && Number.isFinite(element.duration)) {
+						editorState.duration = Math.max(
+							editorState.duration,
+							layer.startTime + element.duration,
+						)
+					}
+					markDirty()
+				}
+			}
 			take = null
+			videoTake = null
 			open = false
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : String(cause)
@@ -235,6 +315,14 @@
 				'Position the timeline cursor, use headphones and sing along. Microphone audio is not sent to a server.',
 			)}
 		</p>
+		<label class="flex items-center gap-2 text-xs text-zinc-300">
+			<input
+				type="checkbox"
+				bind:checked={videoMode}
+				disabled={requesting || recording || finalizing || !!take}
+			/>
+			{t('Gravar câmera junto com a voz', 'Record camera with voice')}
+		</label>
 		{#if recording}
 			<button class="rounded bg-red-700 px-3 py-2 text-white" onclick={stop}
 				>{t('Parar gravação', 'Stop recording')}</button
@@ -254,6 +342,15 @@
 		{/if}
 		{#if take}
 			<audio controls src={takeUrl} class="w-full"></audio>
+			{#if videoUrl}
+				<video controls muted playsinline src={videoUrl} class="max-h-40 w-full"></video>
+				<p class="text-xs text-zinc-400">
+					{t(
+						'Prévia de vídeo sem som; a voz está na prévia de áudio. Ao adicionar, vídeo e voz serão faixas separadas.',
+						'Video preview is muted; voice is in the audio preview. Video and voice are imported separately.',
+					)}
+				</p>
+			{/if}
 			<p class="text-xs text-zinc-400">
 				{t(
 					`Início estimado: ${takeStart.toFixed(2)} s.`,
@@ -291,7 +388,10 @@
 				<button
 					class="rounded bg-zinc-700 px-3 py-2"
 					disabled={saving}
-					onclick={() => (take = null)}>{t('Descartar', 'Discard')}</button
+					onclick={() => {
+						take = null
+						videoTake = null
+					}}>{t('Descartar', 'Discard')}</button
 				>
 			</div>
 			{#if takeProject !== editorState.projectId}<p class="text-xs text-amber-300">
