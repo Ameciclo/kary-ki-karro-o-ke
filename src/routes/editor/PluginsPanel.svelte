@@ -10,6 +10,7 @@
 	} from '$lib/kary/services/storage'
 	import ServersManager from './ServersManager.svelte'
 	import { pluginsUi } from './plugins-panel-state.svelte'
+	import PromptAssistant from './PromptAssistant.svelte'
 
 	let selectedId = $state(plugins[0]?.id ?? '')
 	let params = $state<Record<string, PluginValue>>({})
@@ -58,6 +59,11 @@
 	})
 
 	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+	const plannedPlugins = [
+		{ id: 'pitch', pt: 'Correção de afinação', en: 'Pitch correction' },
+		{ id: 'singing', pt: 'Cantor automático', en: 'Automatic singer' },
+		{ id: 'video', pt: 'Gerador de vídeo por IA', en: 'AI video generator' },
+	] as const
 
 	onMount(() => {
 		// Returning to the panel mid-flow: bring back the plugin that was
@@ -186,168 +192,194 @@
 					</div>
 				</button>
 			{/each}
+			<div class="border-t border-zinc-700 px-3 py-2 text-[11px] text-zinc-500">
+				{t('Planejados', 'Planned')}
+			</div>
+			{#each plannedPlugins as plugin (plugin.id)}
+				<button
+					class="block w-full cursor-not-allowed border-b border-zinc-800/70 px-3 py-3 text-left text-zinc-500"
+					disabled
+					title={t('Recurso ainda não disponível', 'Feature not yet available')}
+				>
+					<div class="text-sm font-medium">{t(plugin.pt, plugin.en)}</div>
+					<div class="mt-0.5 text-[11px] text-amber-400/80">{t('Em breve', 'Coming soon')}</div>
+				</button>
+			{/each}
 		</aside>
 
 		<section class="min-h-0 overflow-y-auto rounded border border-zinc-800 bg-zinc-900/40 p-4">
 			{#if selected}
 				<h3 class="text-sm font-semibold text-zinc-100">{selected.name}</h3>
-				<p class="mt-1 text-xs leading-relaxed text-zinc-400">{selected.description}</p>
-
-				{#if selected.service}
-					<!-- Per-plugin connection block: where this service runs. -->
-					<div
-						class="mt-4 flex flex-wrap items-center gap-2 rounded border border-zinc-800 bg-zinc-800/30 px-3 py-2 text-xs"
-					>
-						<span class="text-zinc-400">{t('Servidor', 'Server')}</span>
-						{#if registry.servers.length === 0}
-							<span class="text-zinc-500">{t('nenhum cadastrado', 'none registered')}</span>
-						{:else}
-							<select
-								class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-100 outline-none focus:border-zinc-500"
-								value={serviceServer?.id ?? ''}
-								onchange={(e) => setServiceServer(e.currentTarget.value)}
-							>
-								{#each registry.servers as server (server.id)}
-									<option value={server.id}>{server.name}</option>
-								{/each}
-							</select>
-						{/if}
-						<button
-							class="ml-auto cursor-pointer rounded px-2 py-1 text-[11px] text-zinc-300 transition-colors hover:bg-zinc-700"
-							title={t('Adicionar, testar e gerenciar servidores', 'Add, test and manage servers')}
-							onclick={() => {
-								if (!serversOpen) serversOpen = true
-							}}
-						>
-							{t('Gerenciar servidores', 'Manage servers')}
-						</button>
-					</div>
-				{/if}
-
-				{#if pendingOptions}
-					<div class="mt-5">
-						<div class="mb-2 flex items-center justify-between">
-							<div class="text-xs font-medium text-zinc-300">{pendingOptions.result.title}</div>
-							<button
-								class="cursor-pointer text-xs text-zinc-500 hover:text-zinc-200"
-								onclick={() => (pluginsUi.pending = null)}
-							>
-								{t('Cancelar', 'Cancel')}
-							</button>
-						</div>
-						<div class="space-y-2">
-							{#each pendingOptions.result.options as option (option.id)}
-								<button
-									class="block w-full cursor-pointer rounded border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-left transition-colors hover:border-zinc-500 hover:bg-zinc-800"
-									disabled={busy}
-									onclick={() => choose(option)}
-								>
-									<div class="text-sm text-zinc-100">{option.title}</div>
-									{#if option.subtitle}<div class="text-xs text-zinc-400">
-											{option.subtitle}
-										</div>{/if}
-									{#if option.detail}<div class="mt-0.5 text-[11px] text-zinc-500">
-											{option.detail}
-										</div>{/if}
-								</button>
-							{/each}
-							{#if pendingOptions.result.hint}
-								<p
-									class="mt-3 rounded border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-[11px] leading-relaxed text-zinc-400"
-								>
-									{pendingOptions.result.hint}
-								</p>
-							{/if}
-						</div>
-					</div>
+				{#if selected.assistant}
+					{#key selected.id}
+						<PromptAssistant kind={selected.assistant} />
+					{/key}
 				{:else}
-					{#if fields.length > 0}
-						<div class="mt-5 grid gap-3 sm:grid-cols-2">
-							{#each fields as field (field.key)}
-								<label class="flex flex-col gap-1 text-xs text-zinc-400">
-									{field.label}
-									{#if field.type === 'select'}
-										<select
-											class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100 outline-none focus:border-zinc-500"
-											value={String(params[field.key] ?? field.choices?.[0]?.value ?? '')}
-											onchange={(e) =>
-												(params[field.key] = (e.currentTarget as HTMLSelectElement).value)}
-										>
-											{#each field.choices ?? [] as choice (choice.value)}
-												<option value={choice.value}>{choice.label}</option>
-											{/each}
-										</select>
-									{:else}
-										<input
-											class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100 outline-none focus:border-zinc-500"
-											type={field.type}
-											placeholder={field.placeholder ?? ''}
-											value={params[field.key] ?? ''}
-											required={field.required}
-											oninput={(e) =>
-												(params[field.key] = (e.currentTarget as HTMLInputElement).value)}
-										/>
-									{/if}
-								</label>
-							{/each}
-						</div>
-					{/if}
+					<p class="mt-1 text-xs leading-relaxed text-zinc-400">{selected.description}</p>
 
-					{#if selected.fileInput}
-						<div class="mt-5">
-							<div class="mb-1 block text-xs text-zinc-400">{selected.fileInput.label}</div>
-							<input
-								bind:this={fileInput}
-								class="block w-full text-xs text-zinc-400 file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-zinc-700 file:px-3 file:py-1.5 file:text-zinc-100"
-								type="file"
-								accept={selected.fileInput.accept}
-								onchange={(e) => {
-									const file = (e.currentTarget as HTMLInputElement).files?.[0]
-									if (file) execute(file)
-								}}
-							/>
-						</div>
-					{/if}
-
-					{#if !selected.fileInput}
-						<div class="mt-5">
+					{#if selected.service}
+						<!-- Per-plugin connection block: where this service runs. -->
+						<div
+							class="mt-4 flex flex-wrap items-center gap-2 rounded border border-zinc-800 bg-zinc-800/30 px-3 py-2 text-xs"
+						>
+							<span class="text-zinc-400">{t('Servidor', 'Server')}</span>
+							{#if registry.servers.length === 0}
+								<span class="text-zinc-500">{t('nenhum cadastrado', 'none registered')}</span>
+							{:else}
+								<select
+									class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-100 outline-none focus:border-zinc-500"
+									value={serviceServer?.id ?? ''}
+									onchange={(e) => setServiceServer(e.currentTarget.value)}
+								>
+									{#each registry.servers as server (server.id)}
+										<option value={server.id}>{server.name}</option>
+									{/each}
+								</select>
+							{/if}
 							<button
-								class="cursor-pointer rounded bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 transition-colors hover:bg-white disabled:opacity-50"
-								disabled={busy}
-								onclick={() => execute()}
+								class="ml-auto cursor-pointer rounded px-2 py-1 text-[11px] text-zinc-300 transition-colors hover:bg-zinc-700"
+								title={t(
+									'Adicionar, testar e gerenciar servidores',
+									'Add, test and manage servers',
+								)}
+								onclick={() => {
+									if (!serversOpen) serversOpen = true
+								}}
 							>
-								{busy ? t('Executando…', 'Running…') : t('Executar', 'Run')}
+								{t('Gerenciar servidores', 'Manage servers')}
 							</button>
 						</div>
 					{/if}
-				{/if}
 
-				{#if busy}
-					<div class="mt-4 rounded border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
-						{t(
-							'Executando no servidor — não feche esta aba/página até terminar. (Você pode trocar de aba aqui dentro; o resultado aparece quando voltar.)',
-							'Running on the server — do not close this tab/page until it finishes. (You can switch tabs inside the editor; the result will be here when you come back.)',
-						)}
-					</div>
-				{:else if selected?.service}
-					<div class="mt-4 rounded border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-[11px] text-zinc-500">
-						{t(
-							'Este plugin usa o servidor local. Durante a execução, não feche a página; você pode trocar de aba no editor e voltar aqui para ver o resultado.',
-							'This plugin uses the local server. While it runs, do not close the page; you can switch editor tabs and come back here to see the result.',
-						)}
-					</div>
-				{/if}
+					{#if pendingOptions}
+						<div class="mt-5">
+							<div class="mb-2 flex items-center justify-between">
+								<div class="text-xs font-medium text-zinc-300">{pendingOptions.result.title}</div>
+								<button
+									class="cursor-pointer text-xs text-zinc-500 hover:text-zinc-200"
+									onclick={() => (pluginsUi.pending = null)}
+								>
+									{t('Cancelar', 'Cancel')}
+								</button>
+							</div>
+							<div class="space-y-2">
+								{#each pendingOptions.result.options as option (option.id)}
+									<button
+										class="block w-full cursor-pointer rounded border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-left transition-colors hover:border-zinc-500 hover:bg-zinc-800"
+										disabled={busy}
+										onclick={() => choose(option)}
+									>
+										<div class="text-sm text-zinc-100">{option.title}</div>
+										{#if option.subtitle}<div class="text-xs text-zinc-400">
+												{option.subtitle}
+											</div>{/if}
+										{#if option.detail}<div class="mt-0.5 text-[11px] text-zinc-500">
+												{option.detail}
+											</div>{/if}
+									</button>
+								{/each}
+								{#if pendingOptions.result.hint}
+									<p
+										class="mt-3 rounded border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-[11px] leading-relaxed text-zinc-400"
+									>
+										{pendingOptions.result.hint}
+									</p>
+								{/if}
+							</div>
+						</div>
+					{:else}
+						{#if fields.length > 0}
+							<div class="mt-5 grid gap-3 sm:grid-cols-2">
+								{#each fields as field (field.key)}
+									<label class="flex flex-col gap-1 text-xs text-zinc-400">
+										{field.label}
+										{#if field.type === 'select'}
+											<select
+												class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100 outline-none focus:border-zinc-500"
+												value={String(params[field.key] ?? field.choices?.[0]?.value ?? '')}
+												onchange={(e) =>
+													(params[field.key] = (e.currentTarget as HTMLSelectElement).value)}
+											>
+												{#each field.choices ?? [] as choice (choice.value)}
+													<option value={choice.value}>{choice.label}</option>
+												{/each}
+											</select>
+										{:else}
+											<input
+												class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100 outline-none focus:border-zinc-500"
+												type={field.type}
+												placeholder={field.placeholder ?? ''}
+												value={params[field.key] ?? ''}
+												required={field.required}
+												oninput={(e) =>
+													(params[field.key] = (e.currentTarget as HTMLInputElement).value)}
+											/>
+										{/if}
+									</label>
+								{/each}
+							</div>
+						{/if}
 
-				{#if message}
-					<div
-						class="mt-4 rounded border px-3 py-2 text-xs {message.tone === 'error'
-							? 'border-red-900 bg-red-950/40 text-red-200'
-							: message.tone === 'success'
-								? 'border-emerald-900 bg-emerald-950/40 text-emerald-200'
-								: 'border-zinc-700 bg-zinc-800/50 text-zinc-300'}"
-					>
-						{message.text}
-					</div>
+						{#if selected.fileInput}
+							<div class="mt-5">
+								<div class="mb-1 block text-xs text-zinc-400">{selected.fileInput.label}</div>
+								<input
+									bind:this={fileInput}
+									class="block w-full text-xs text-zinc-400 file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-zinc-700 file:px-3 file:py-1.5 file:text-zinc-100"
+									type="file"
+									accept={selected.fileInput.accept}
+									onchange={(e) => {
+										const file = (e.currentTarget as HTMLInputElement).files?.[0]
+										if (file) execute(file)
+									}}
+								/>
+							</div>
+						{/if}
+
+						{#if !selected.fileInput}
+							<div class="mt-5">
+								<button
+									class="cursor-pointer rounded bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 transition-colors hover:bg-white disabled:opacity-50"
+									disabled={busy}
+									onclick={() => execute()}
+								>
+									{busy ? t('Executando…', 'Running…') : t('Executar', 'Run')}
+								</button>
+							</div>
+						{/if}
+					{/if}
+
+					{#if busy}
+						<div
+							class="mt-4 rounded border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"
+						>
+							{t(
+								'Executando no servidor — não feche esta aba/página até terminar. (Você pode trocar de aba aqui dentro; o resultado aparece quando voltar.)',
+								'Running on the server — do not close this tab/page until it finishes. (You can switch tabs inside the editor; the result will be here when you come back.)',
+							)}
+						</div>
+					{:else if selected?.service}
+						<div
+							class="mt-4 rounded border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-[11px] text-zinc-500"
+						>
+							{t(
+								'Este plugin usa o servidor local. Durante a execução, não feche a página; você pode trocar de aba no editor e voltar aqui para ver o resultado.',
+								'This plugin uses the local server. While it runs, do not close the page; you can switch editor tabs and come back here to see the result.',
+							)}
+						</div>
+					{/if}
+
+					{#if message}
+						<div
+							class="mt-4 rounded border px-3 py-2 text-xs {message.tone === 'error'
+								? 'border-red-900 bg-red-950/40 text-red-200'
+								: message.tone === 'success'
+									? 'border-emerald-900 bg-emerald-950/40 text-emerald-200'
+									: 'border-zinc-700 bg-zinc-800/50 text-zinc-300'}"
+						>
+							{message.text}
+						</div>
+					{/if}
 				{/if}
 			{:else}
 				<p class="text-sm text-zinc-500">

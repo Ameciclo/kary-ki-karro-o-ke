@@ -8,6 +8,7 @@ import { alignLyricsPlugin } from './audio/align-lyrics'
 import { transcribePlugin } from './audio/transcribe'
 import { animatedBackgroundsPlugin } from './visual/animated-backgrounds'
 import type { KaryPlugin, PluginCategory } from './types'
+import { imageAssistantPlugin, parodyAssistantPlugin } from './assistants'
 
 /**
  * Built-in plugins. Ordered from simplest/offline to heavier/networked ones.
@@ -23,6 +24,8 @@ export const plugins: KaryPlugin[] = [
 	alignLyricsPlugin,
 	transcribePlugin,
 	animatedBackgroundsPlugin,
+	imageAssistantPlugin,
+	parodyAssistantPlugin,
 ]
 
 export const pluginCategoryLabels: Record<PluginCategory, { pt: string; en: string }> = {

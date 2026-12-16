@@ -11,6 +11,7 @@
 # Uso:
 #   bash scripts/install-ki-karro-oke-server.sh          # gera + builda + sobe
 #   bash scripts/install-ki-karro-oke-server.sh --no-build  # só gera os arquivos
+#   bash scripts/install-ki-karro-oke-server.sh --gpu       # NVIDIA + Ollama
 #   bash scripts/install-ki-karro-oke-server.sh --token MEUTOKEN
 #
 # Os programas são elementos existentes (baixados pelo pip dentro do Docker) —
@@ -21,9 +22,11 @@ set -euo pipefail
 DEST="ki-karro-oke-server"
 BUILD=1
 TOKEN=""
+GPU=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-build) BUILD=0 ;;
+    --gpu) GPU=1 ;;
     --token) TOKEN="${2:?--token precisa de um valor}"; shift ;;
     *) DEST="$1" ;;
   esac
@@ -70,6 +73,8 @@ import shutil
 import threading
 import time
 import uuid
+import urllib.request
+import urllib.error
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -361,6 +366,93 @@ register_service(
     run_download,
     needs_file=False,
 )
+
+
+# --- Capa local (DreamShaper 8) e sugestão opcional com Ollama -------------
+
+def run_cover(input_path: Optional[Path], model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+    import gc
+    import torch
+    from diffusers import StableDiffusionPipeline
+
+    prompt = str(params.get("prompt", "")).strip()
+    if not prompt or len(prompt) > 12000:
+        raise ValueError("Informe um prompt de até 12000 caracteres")
+    progress(0.05, "carregando modelo (o primeiro uso pode baixar vários GB)")
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    pipe = StableDiffusionPipeline.from_pretrained(
+        "Lykon/dreamshaper-8", cache_dir=str(MODELS / "huggingface"),
+        torch_dtype=torch.float16 if device == "cuda" else torch.float32,
+        use_safetensors=True,
+    )
+    try:
+        if device == "cuda":
+            pipe.enable_attention_slicing()
+            pipe.enable_vae_slicing()
+            pipe.enable_model_cpu_offload()
+        else:
+            pipe.to(device)
+        seed = int(params.get("seed", 0))
+        generator = torch.Generator(device=device).manual_seed(seed)
+        progress(0.2, "gerando imagem")
+        image = pipe(prompt, width=768, height=432, num_inference_steps=25,
+                     generator=generator).images[0]
+        image.save(out / "cover.png")
+        progress(0.95, "finalizando")
+        return ["cover.png"]
+    finally:
+        del pipe
+        gc.collect()
+        if device == "cuda":
+            torch.cuda.empty_cache()
+
+
+def run_cover_prompt(input_path: Optional[Path], model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+    text = str(params.get("text", "")).strip()
+    if not text or len(text) > 12000:
+        raise ValueError("Informe um texto de até 12000 caracteres")
+    # Fixed internal endpoint and model: never forward credentials or a user URL.
+    url = os.environ.get("KIKARRO_OLLAMA_URL", "http://ollama:11434").rstrip("/")
+    model = "qwen2.5:3b"
+    progress(0.1, "consultando Ollama")
+    payload = json.dumps({
+        "model": model,
+        "prompt": "Write a concise English visual description for a 16:9 music cover inspired by the following text. No typography or text in the image. Return only the image prompt.\n\n" + text,
+        "stream": False,
+        "keep_alive": 0,
+    }).encode("utf-8")
+    try:
+        request = urllib.request.Request(url + "/api/generate", data=payload,
+            headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=900) as response:
+                result = json.load(response)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            progress(0.15, "baixando modelo Ollama na primeira utilização")
+            pull = urllib.request.Request(url + "/api/pull",
+                data=json.dumps({"model": model, "stream": False}).encode("utf-8"),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(pull, timeout=3600) as response:
+                json.load(response)
+            with urllib.request.urlopen(request, timeout=900) as response:
+                result = json.load(response)
+    except Exception as exc:
+        raise RuntimeError("Ollama indisponível ou modelo qwen2.5:3b não instalado. Consulte o README do servidor.") from exc
+    suggestion = str(result.get("response", "")).strip()
+    if not suggestion:
+        raise RuntimeError("Ollama retornou uma resposta vazia")
+    (out / "prompt.txt").write_text(suggestion, encoding="utf-8")
+    return ["prompt.txt"]
+
+
+register_service("cover", "Gerar capa (DreamShaper 8)", [
+    {"id": "dreamshaper-8", "label": "DreamShaper 8 · 768×432", "installed": module_available("diffusers")}
+], run_cover, needs_file=False)
+register_service("cover-prompt", "Sugerir prompt de capa (Ollama)", [
+    {"id": "qwen2.5:3b", "label": "Qwen 2.5 3B", "installed": False}
+], run_cover_prompt, needs_file=False)
 
 
 # ---------------------------------------------------------------------------
@@ -679,6 +771,10 @@ audio-separator>=0.48
 stable-ts>=2.19
 faster-whisper>=1.0
 yt-dlp>=2025.1.1
+diffusers>=0.33,<0.37
+transformers>=4.41,<5
+accelerate>=1,<2
+safetensors>=0.4
 EOF
 
 cat > "$DEST/Dockerfile" <<'EOF'
@@ -688,9 +784,10 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
 # torch CPU primeiro: evita puxar a stack CUDA (~2,5GB) em máquinas sem GPU.
 RUN pip install --no-cache-dir torch torchaudio torchvision \
-      --index-url https://download.pytorch.org/whl/cpu \
+      --index-url ${TORCH_INDEX} \
  && pip install --no-cache-dir -r requirements.txt
 COPY app/ /app
 ENV KIKARRO_MODELS_DIR=/models KIKARRO_DATA_DIR=/data
@@ -714,11 +811,30 @@ services:
       - kikarro-models:/models
       - kikarro-data:/data
     restart: unless-stopped
-
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["image"]
+    volumes:
+      - kikarro-ollama:/root/.ollama
+    restart: unless-stopped
 volumes:
   kikarro-models:
   kikarro-data:
+  kikarro-ollama:
 EOF
+
+if [[ "$GPU" == "1" ]]; then
+cat > "$DEST/docker-compose.gpu.yml" <<'EOF'
+services:
+  kikarro:
+    build:
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu124
+    gpus: all
+  ollama:
+    gpus: all
+EOF
+fi
 
 cat > "$DEST/.env" <<EOF
 KIKARRO_TOKEN=$TOKEN
@@ -728,12 +844,16 @@ cat > "$DEST/README.md" <<EOF
 # ki-karro-oke-server (gerado localmente — não versionado)
 
 Subir:    docker compose up -d --build
+Ollama opcional: docker compose --profile image up -d
+GPU NVIDIA: docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build
 Parar:    docker compose down
 Docs:     http://localhost:8000/docs
 Token:    $TOKEN
 
 No editor: aba Plugins → "servidores" → adicionar http://localhost:8000
-           com o token acima. Modelos baixam na 1ª execução de cada serviço.
+            com o token acima. Modelos baixam na 1ª execução de cada serviço.
+O perfil GPU exige drivers NVIDIA e NVIDIA Container Toolkit. Sugestões de capa
+usam qwen2.5:3b no Ollama; o primeiro uso pode baixar vários GB.
 EOF
 
 # Mantém a pasta gerada fora do git.
@@ -745,12 +865,20 @@ echo "✓ arquivos gerados em $DEST/"
 
 if [[ "$BUILD" == "1" ]]; then
   echo "→ docker compose up -d --build (primeira vez baixa ~2–4GB; pode levar vários minutos)…"
-  (cd "$DEST" && docker compose up -d --build)
+  if [[ "$GPU" == "1" ]]; then
+    (cd "$DEST" && docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build)
+  else
+    (cd "$DEST" && docker compose up -d --build)
+  fi
   echo
   echo "✓ Servidor no ar: http://localhost:8000  (token: $TOKEN)"
   echo "  No editor: aba Plugins → 'servidores' → adicionar http://localhost:8000 (token: $TOKEN)"
   echo "  Docs/OpenAPI: http://localhost:8000/docs"
 else
-  echo "Para subir: cd $DEST && docker compose up -d --build"
+  if [[ "$GPU" == "1" ]]; then
+    echo "Para subir: cd $DEST && docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build"
+  else
+    echo "Para subir: cd $DEST && docker compose up -d --build"
+  fi
   echo "Token gerado: $TOKEN"
 fi

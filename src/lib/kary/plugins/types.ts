@@ -109,6 +109,8 @@ export interface KaryPlugin {
 	/** Server service this plugin needs ('separate', 'align', 'transcribe'...).
 	 * Local-only plugins leave it unset and never see the connection block. */
 	service?: string
+	/** Dedicated prompt assistant UI hosted by the plugin panel. */
+	assistant?: 'image' | 'parody'
 	/** Fields rendered by the generic plugin panel. Dynamic so defaults can use the project. */
 	fields?: (ctx: PluginContext) => PluginField[]
 	/** File-based plugins get a file input instead of fields. */
