@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { metadataSuggestions } from './metadata-suggestions'
+import { combineSuggestions, metadataSuggestions } from './metadata-suggestions'
 
 describe('metadataSuggestions', () => {
 	it('suggests metadata and the filename independently', () => {
@@ -21,5 +21,19 @@ describe('metadataSuggestions', () => {
 	})
 	it('uses the filename when metadata cannot be read', () => {
 		expect(metadataSuggestions('test.mp3').titles).toEqual([{ value: 'test', source: 'filename' }])
+	})
+	it('combines title, artist and search suggestions without duplicating values', () => {
+		expect(
+			combineSuggestions(
+				[{ value: 'Canção', source: 'metadata' }],
+				[
+					{ value: 'Pessoa', source: 'metadata' },
+					{ value: 'canção', source: 'search' },
+				],
+			),
+		).toEqual([
+			{ value: 'Canção', source: 'metadata' },
+			{ value: 'Pessoa', source: 'metadata' },
+		])
 	})
 })

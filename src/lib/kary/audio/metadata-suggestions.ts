@@ -1,6 +1,17 @@
 export interface MetadataSuggestion {
 	value: string
-	source: 'metadata' | 'filename'
+	source: 'metadata' | 'filename' | 'search'
+}
+
+/** Both fields may use any suggestion: metadata can be swapped or incorrect. */
+export function combineSuggestions(...groups: MetadataSuggestion[][]): MetadataSuggestion[] {
+	const seen = new Set<string>()
+	return groups.flat().filter((item) => {
+		const key = item.value.trim().toLocaleLowerCase()
+		if (!key || seen.has(key)) return false
+		seen.add(key)
+		return true
+	})
 }
 
 /** Keep metadata and filename suggestions distinct unless they contain the same text. */
