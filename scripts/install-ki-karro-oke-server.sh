@@ -394,9 +394,16 @@ def run_cover(input_path: Optional[Path], model: str, params: dict, out: Path, p
             pipe.to(device)
         seed = int(params.get("seed", 0))
         generator = torch.Generator(device=device).manual_seed(seed)
-        progress(0.2, "gerando imagem")
-        image = pipe(prompt, width=768, height=432, num_inference_steps=25,
-                     generator=generator).images[0]
+        steps = 25
+
+        def on_step(pipeline, step_index, timestep, callback_kwargs):
+            # Diffusers chama a cada passo de difusão: 0.2 (carregado) → 0.9.
+            progress(0.2 + 0.7 * ((step_index + 1) / steps),
+                     f"gerando imagem · passo {step_index + 1}/{steps}")
+            return callback_kwargs
+
+        image = pipe(prompt, width=768, height=432, num_inference_steps=steps,
+                     generator=generator, callback_on_step_end=on_step).images[0]
         image.save(out / "cover.png")
         progress(0.95, "finalizando")
         return ["cover.png"]
