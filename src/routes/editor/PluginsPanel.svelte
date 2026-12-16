@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte'
 	import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon'
 	import { appSettings, createPluginContext, editorState, runPluginUpdate } from './state.svelte'
-	import { pluginCategoryLabels, plugins } from '$lib/kary/plugins/registry'
+	import { pluginCategoryLabels, pluginCategoryOrder, plugins } from '$lib/kary/plugins/registry'
 	import type { KaryPlugin, PluginOption, PluginResult, PluginValue } from '$lib/kary/plugins/types'
 	import {
 		loadServiceRegistry,
@@ -63,9 +63,9 @@
 
 	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
 	const plannedPlugins = [
-		{ id: 'pitch', pt: 'Correção de afinação', en: 'Pitch correction' },
-		{ id: 'singing', pt: 'Cantor automático', en: 'Automatic singer' },
-		{ id: 'video', pt: 'Gerador de vídeo por IA', en: 'AI video generator' },
+		{ id: 'pitch', pt: 'Correção de afinação', en: 'Pitch correction', category: 'audio' },
+		{ id: 'singing', pt: 'Cantor automático', en: 'Automatic singer', category: 'parody' },
+		{ id: 'video', pt: 'Gerador de vídeo por IA', en: 'AI video generator', category: 'visual' },
 	] as const
 
 	onMount(() => {
@@ -183,33 +183,39 @@
 
 	<div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[220px_1fr]">
 		<aside class="min-h-0 overflow-y-auto rounded border border-zinc-800 bg-zinc-900/40">
-			{#each plugins as plugin (plugin.id)}
-				<button
-					class="block w-full cursor-pointer border-b border-zinc-800/70 px-3 py-3 text-left transition-colors {selectedId ===
-					plugin.id
-						? 'bg-zinc-800/80'
-						: 'hover:bg-zinc-800/40'}"
-					disabled={busy || !!pendingOptions}
-					onclick={() => selectPlugin(plugin.id)}
-				>
-					<div class="text-sm font-medium text-zinc-100">{plugin.name}</div>
-					<div class="mt-0.5 text-[11px] text-zinc-500">
-						{pluginCategoryLabels[plugin.category][appSettings.language]} · v{plugin.version}
-					</div>
-				</button>
-			{/each}
-			<div class="border-t border-zinc-700 px-3 py-2 text-[11px] text-zinc-500">
-				{t('Planejados', 'Planned')}
-			</div>
-			{#each plannedPlugins as plugin (plugin.id)}
-				<button
-					class="block w-full cursor-not-allowed border-b border-zinc-800/70 px-3 py-3 text-left text-zinc-500"
-					disabled
-					title={t('Recurso ainda não disponível', 'Feature not yet available')}
-				>
-					<div class="text-sm font-medium">{t(plugin.pt, plugin.en)}</div>
-					<div class="mt-0.5 text-[11px] text-amber-400/80">{t('Em breve', 'Coming soon')}</div>
-				</button>
+			{#each pluginCategoryOrder as category (category)}
+				{#if plugins.some((plugin) => plugin.category === category) || plannedPlugins.some((plugin) => plugin.category === category)}
+					<h3
+						class="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold tracking-wide text-zinc-400 uppercase"
+					>
+						{pluginCategoryLabels[category][appSettings.language]}
+					</h3>
+					{#each plugins.filter((plugin) => plugin.category === category) as plugin (plugin.id)}
+						<button
+							class="block w-full cursor-pointer border-b border-zinc-800/70 px-3 py-3 text-left transition-colors {selectedId ===
+							plugin.id
+								? 'bg-zinc-800/80'
+								: 'hover:bg-zinc-800/40'}"
+							disabled={busy || !!pendingOptions}
+							onclick={() => selectPlugin(plugin.id)}
+						>
+							<div class="text-sm font-medium text-zinc-100">{plugin.name}</div>
+							<div class="mt-0.5 text-[11px] text-zinc-500">
+								v{plugin.version}
+							</div>
+						</button>
+					{/each}
+					{#each plannedPlugins.filter((plugin) => plugin.category === category) as plugin (plugin.id)}
+						<button
+							class="block w-full cursor-not-allowed border-b border-zinc-800/70 px-3 py-3 text-left text-zinc-500"
+							disabled
+							title={t('Recurso ainda não disponível', 'Feature not yet available')}
+						>
+							<div class="text-sm font-medium">{t(plugin.pt, plugin.en)}</div>
+							<div class="mt-0.5 text-[11px] text-amber-400/80">{t('Em breve', 'Coming soon')}</div>
+						</button>
+					{/each}
+				{/if}
 			{/each}
 		</aside>
 

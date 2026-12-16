@@ -29,7 +29,7 @@ export const alignLyricsPlugin: KaryPlugin = {
 	name: 'Alinhar letra (servidor)',
 	description:
 		'Sincroniza a letra ativa (Original ou Paródia) com o áudio usando Stable-ts no servidor: cada linha da sua letra vira um tempo. Prefere a faixa “Voz isolada” se existir. Linhas com baixa confiança são sinalizadas para revisão manual — nada entra no projeto sem você aplicar.',
-	category: 'audio',
+	category: 'timing',
 	version: '1.0.0',
 	service: 'align',
 

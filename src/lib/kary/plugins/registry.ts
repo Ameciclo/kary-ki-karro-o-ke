@@ -30,11 +30,21 @@ export const plugins: KaryPlugin[] = [
 
 export const pluginCategoryLabels: Record<PluginCategory, { pt: string; en: string }> = {
 	lyrics: { pt: 'Letra', en: 'Lyrics' },
+	parody: { pt: 'Paródia', en: 'Parody' },
+	timing: { pt: 'Sincronia', en: 'Timing' },
 	audio: { pt: 'Áudio', en: 'Audio' },
 	processing: { pt: 'Processamento', en: 'Processing' },
-	visual: { pt: 'Visual', en: 'Visual' },
+	visual: { pt: 'Arte e visual', en: 'Art and visuals' },
 }
 
+export const pluginCategoryOrder: PluginCategory[] = [
+	'lyrics',
+	'parody',
+	'timing',
+	'audio',
+	'visual',
+	'processing',
+]
 export function pluginById(id: string): KaryPlugin | undefined {
 	return plugins.find((plugin) => plugin.id === id)
 }

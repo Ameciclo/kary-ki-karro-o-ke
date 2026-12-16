@@ -14,7 +14,7 @@ import type {
 	ServiceServer,
 } from '$lib/kary/services/types'
 
-export type PluginCategory = 'lyrics' | 'audio' | 'processing' | 'visual'
+export type PluginCategory = 'lyrics' | 'parody' | 'timing' | 'audio' | 'processing' | 'visual'
 
 export type PluginValue = string | number | boolean
 

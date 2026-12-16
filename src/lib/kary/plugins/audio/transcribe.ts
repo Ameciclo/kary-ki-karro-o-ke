@@ -19,7 +19,7 @@ export const transcribePlugin: KaryPlugin = {
 	name: 'Transcrever (servidor)',
 	description:
 		'Transcreve o áudio com faster-whisper no servidor: vira letra nova com tempos por linha (e por palavra, quando disponível). Prefere a faixa “Voz isolada” se existir. Você escolhe onde aplicar — nada entra sem confirmação.',
-	category: 'audio',
+	category: 'lyrics',
 	version: '1.0.0',
 	service: 'transcribe',
 

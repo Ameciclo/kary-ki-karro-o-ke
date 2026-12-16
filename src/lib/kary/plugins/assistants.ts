@@ -14,7 +14,7 @@ export const parodyAssistantPlugin: KaryPlugin = {
 	id: 'lyrics.parody-assistant',
 	name: 'Assistente de paródia',
 	description: 'Prepare um pedido para criar ou revisar sua paródia.',
-	category: 'lyrics',
+	category: 'parody',
 	version: '1.0.0',
 	assistant: 'parody',
 	run: () => ({ kind: 'message', message: '' }),
