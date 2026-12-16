@@ -10,6 +10,7 @@
 	} from '$lib/kary/services/storage'
 	import ServersManager from './ServersManager.svelte'
 	import { pluginsUi } from './plugins-panel-state.svelte'
+	import { safeExternalUrl } from '$lib/kary/plugins/external-url'
 
 	let { initialPluginId = '' }: { initialPluginId?: string } = $props()
 	let selectedId = $state(plugins[0]?.id ?? '')
@@ -254,6 +255,15 @@
 											{option.detail}
 										</div>{/if}
 								</button>
+								{#if option.sourceUrl && safeExternalUrl(option.sourceUrl)}
+									<a
+										class="ml-3 inline-block text-xs text-sky-300 underline hover:text-sky-100"
+										href={safeExternalUrl(option.sourceUrl) ?? undefined}
+										target="_blank"
+										rel="noopener noreferrer"
+										>{t('Abrir fonte original', 'Open original source')} ↗</a
+									>
+								{/if}
 							{/each}
 							{#if pendingOptions.result.hint}
 								<p
@@ -295,6 +305,16 @@
 								</label>
 							{/each}
 						</div>
+					{/if}
+					{#if selected.id === 'audio.download-music' && safeExternalUrl(String(params.url ?? ''))}
+						<a
+							class="mt-2 inline-block text-xs text-sky-300 underline hover:text-sky-100"
+							href={safeExternalUrl(String(params.url ?? '')) ?? undefined}
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							{t('Abrir fonte original', 'Open original source')} ↗
+						</a>
 					{/if}
 
 					{#if selected.fileInput}

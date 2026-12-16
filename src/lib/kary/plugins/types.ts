@@ -34,6 +34,8 @@ export interface PluginOption {
 	title: string
 	subtitle?: string
 	detail?: string
+	/** Optional HTTP(S) source link, shown separately from the action. */
+	sourceUrl?: string
 	/** Serializable payload kept by the host and returned to `choose()`. */
 	data: unknown
 }

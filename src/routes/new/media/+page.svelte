@@ -29,6 +29,7 @@
 	import PreviewDialog from './PreviewDialog.svelte'
 	import { resolve } from '$app/paths'
 	import { parseBlob } from 'music-metadata'
+	import { safeExternalUrl } from '$lib/kary/plugins/external-url'
 	import { canCreateProject } from '../validation'
 	import { saveWizard } from '$lib/kary/wizard'
 	import { onDestroy } from 'svelte'
@@ -504,6 +505,16 @@
 					placeholder="https://…"
 				/>
 			</label>
+			{#if safeExternalUrl(downloadUrl)}
+				<a
+					class="inline-block text-xs text-sky-300 underline hover:text-sky-100"
+					href={safeExternalUrl(downloadUrl) ?? undefined}
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					{t('Abrir fonte original', 'Open original source')} ↗
+				</a>
+			{/if}
 			<label class="block space-y-1"
 				><span>{t('Servidor de download', 'Download server')}</span>
 				<select class="w-full rounded bg-zinc-800 px-3 py-2" bind:value={serverId}>
@@ -551,6 +562,16 @@
 						>{result.channel ?? ''}</span
 					>
 				</button>
+				{#if safeExternalUrl(result.url)}
+					<a
+						class="ml-3 inline-block text-xs text-sky-300 underline hover:text-sky-100"
+						href={safeExternalUrl(result.url) ?? undefined}
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						{t('Abrir fonte original', 'Open original source')} ↗
+					</a>
+				{/if}
 			{/each}
 			{#if downloadStatus}<p role="status" class="text-xs text-sky-300">{downloadStatus}</p>{/if}
 			{#if downloadError}<p role="alert" class="text-xs text-red-300">{downloadError}</p>{/if}
