@@ -68,7 +68,7 @@
 </script>
 
 <div
-	class="fixed inset-0 z-50 flex flex-col bg-zinc-950 text-zinc-100"
+	class="fixed inset-0 z-200 flex flex-col bg-zinc-950 text-zinc-100"
 	role="region"
 	aria-label={t('Assistente de criação', 'Creation wizard')}
 >
@@ -87,6 +87,33 @@
 			{t('Abrir editor agora', 'Open editor now')}
 		</button>
 	</header>
+	<nav
+		class="shrink-0 overflow-x-auto border-b border-zinc-800 px-4 py-3"
+		aria-label={t('Etapas do assistente', 'Wizard steps')}
+	>
+		<ol class="mx-auto flex w-max max-w-5xl min-w-full items-center justify-between gap-2">
+			{#each names as name, index (index)}
+				<li
+					class="flex items-center gap-2 text-xs {index === step
+						? 'font-semibold text-sky-200'
+						: 'text-zinc-500'}"
+					aria-current={index === step ? 'step' : undefined}
+				>
+					<span
+						class="flex size-7 shrink-0 items-center justify-center rounded-full border {index ===
+						step
+							? 'border-sky-400 bg-sky-900/60 text-sky-100'
+							: index < step
+								? 'border-zinc-500 text-zinc-300'
+								: 'border-zinc-700'}">{index + 1}</span
+					>
+					<span class="whitespace-nowrap">{name}</span>
+					{#if index < names.length - 1}<span aria-hidden="true" class="ml-2 text-zinc-600">›</span
+						>{/if}
+				</li>
+			{/each}
+		</ol>
+	</nav>
 	<div class="min-h-0 flex-1 overflow-auto p-4">
 		<div class="mx-auto max-w-5xl space-y-4">
 			{#if step === 0}
@@ -258,31 +285,33 @@
 			{/if}
 		</div>
 	</div>
-	<footer class="flex flex-wrap items-center gap-2 border-t border-zinc-700 p-3">
-		<button
-			class="rounded bg-zinc-800 px-3 py-2 disabled:opacity-40"
-			disabled={blocked || step === 0}
-			onclick={() => move(step - 1)}>{t('Voltar', 'Back')}</button
-		>
-		{#if step < names.length - 1}
+	<footer class="shrink-0 border-t border-zinc-700 bg-zinc-950 px-4 py-3">
+		<div class="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-3">
 			<button
-				class="rounded bg-sky-700 px-3 py-2 disabled:opacity-40"
-				disabled={blocked}
-				onclick={() => move(step + 1)}>{t('Continuar / Pular', 'Continue / Skip')}</button
+				class="rounded bg-zinc-800 px-3 py-2 disabled:opacity-40"
+				disabled={blocked || step === 0}
+				onclick={() => move(step - 1)}>{t('Voltar', 'Back')}</button
 			>
-		{:else}
-			<button
-				class="rounded bg-sky-700 px-3 py-2 disabled:opacity-40"
-				disabled={blocked}
-				onclick={() => move(step, true)}>{t('Finalizar no editor', 'Finish in editor')}</button
-			>
-		{/if}
-		{#if pluginsUi.busy || pluginsUi.pending}<span class="text-xs text-amber-300"
-				>{t(
-					'Aguarde a tarefa e escolha ou cancele o resultado antes de sair desta etapa.',
-					'Wait for the task and choose or cancel its result before leaving this step.',
-				)}</span
-			>{/if}
-		{#if error}<span role="alert" class="text-xs text-red-300">{error}</span>{/if}
+			{#if step < names.length - 1}
+				<button
+					class="rounded bg-sky-700 px-3 py-2 disabled:opacity-40"
+					disabled={blocked}
+					onclick={() => move(step + 1)}>{t('Continuar / Pular', 'Continue / Skip')}</button
+				>
+			{:else}
+				<button
+					class="rounded bg-sky-700 px-3 py-2 disabled:opacity-40"
+					disabled={blocked}
+					onclick={() => move(step, true)}>{t('Finalizar no editor', 'Finish in editor')}</button
+				>
+			{/if}
+			{#if pluginsUi.busy || pluginsUi.pending}<span class="text-xs text-amber-300"
+					>{t(
+						'Aguarde a tarefa e escolha ou cancele o resultado antes de sair desta etapa.',
+						'Wait for the task and choose or cancel its result before leaving this step.',
+					)}</span
+				>{/if}
+			{#if error}<span role="alert" class="text-xs text-red-300">{error}</span>{/if}
+		</div>
 	</footer>
 </div>
