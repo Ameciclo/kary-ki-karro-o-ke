@@ -177,6 +177,7 @@ export const downloadMusicPlugin: KaryPlugin = {
 	category: 'audio',
 	version: '1.2.0',
 	service: 'download',
+	runtime: ['online', 'server'],
 
 	fields: () => [
 		{

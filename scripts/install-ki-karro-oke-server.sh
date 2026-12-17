@@ -11,6 +11,7 @@
 # Uso:
 #   bash scripts/install-ki-karro-oke-server.sh          # gera + builda + sobe
 #   bash scripts/install-ki-karro-oke-server.sh --no-build  # só gera os arquivos
+#   bash scripts/install-ki-karro-oke-server.sh --gpu       # NVIDIA + Ollama
 #   bash scripts/install-ki-karro-oke-server.sh --token MEUTOKEN
 #
 # Os programas são elementos existentes (baixados pelo pip dentro do Docker) —
@@ -21,9 +22,11 @@ set -euo pipefail
 DEST="ki-karro-oke-server"
 BUILD=1
 TOKEN=""
+GPU=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-build) BUILD=0 ;;
+    --gpu) GPU=1 ;;
     --token) TOKEN="${2:?--token precisa de um valor}"; shift ;;
     *) DEST="$1" ;;
   esac
@@ -70,6 +73,8 @@ import shutil
 import threading
 import time
 import uuid
+import urllib.request
+import urllib.error
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -160,7 +165,8 @@ def run_separate(input_path: Path, model: str, params: dict, out: Path, progress
         sep = Separator(model_file_dir=str(MODELS / "uvr"), output_dir=str(out))
         sep.load_model(model)
 
-    progress(0.35, "separando")
+    progress(0.05, "carregando modelo UVR (1ª vez baixa ~66 MB)")
+    progress(0.4, "separando voz e instrumental")
     produced = sep.separate(str(input_path))
     if not produced:
         raise RuntimeError("o separador não gerou arquivos")
@@ -212,7 +218,7 @@ def run_align(input_path: Path, model: str, params: dict, out: Path, progress: P
         raise RuntimeError("alinhamento precisa da letra em params.text")
     language = str(params.get("language") or "pt")
 
-    progress(0.10, "carregando modelo whisper (1ª vez baixa)")
+    progress(0.10, "carregando modelo whisper base (1ª vez baixa ~140 MB)")
     if model not in _align_model_cache:
         _align_model_cache[model] = stable_whisper.load_model(model)
     st_model = _align_model_cache[model]
@@ -262,7 +268,8 @@ _transcribe_model_cache: dict[str, Any] = {}
 def run_transcribe(input_path: Path, model: str, params: dict, out: Path, progress: ProgressFn) -> list:
     from faster_whisper import WhisperModel
 
-    progress(0.1, "carregando modelo (1ª vez baixa)")
+    size_hint = {"small": "~466 MB", "medium": "~1,5 GB"}.get(model, "")
+    progress(0.1, f"carregando modelo whisper {model} (1ª vez baixa {size_hint})")
     if model not in _transcribe_model_cache:
         _transcribe_model_cache[model] = WhisperModel(
             model, device="auto", compute_type="int8", download_root=str(MODELS / "hf")
@@ -329,11 +336,23 @@ def run_download(input_path: Optional[Path], model: str, params: dict, out: Path
         raise RuntimeError("params.url deve começar com http:// ou https://")
 
     progress(0.08, "baixando")
+    def _ydl_hook(d):
+        # Barra real: yt-dlp reporta bytes baixados/total por arquivo.
+        status = d.get("status")
+        if status == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate")
+            done = d.get("downloaded_bytes") or 0
+            if total:
+                progress(0.08 + 0.77 * min(1.0, done / total),
+                         f"baixando · {done / 1e6:.1f}/{total / 1e6:.1f} MB")
+        elif status == "finished":
+            progress(0.85, "convertendo para WAV")
     ydl_opts = {
         "format": "bestaudio/best",
         "outtmpl": str(out / "baixa.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
+        "progress_hooks": [_ydl_hook],
     }
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         ydl.extract_info(url, download=True)
@@ -363,6 +382,232 @@ register_service(
 )
 
 
+# --- Capa local (DreamShaper 8) e sugestão opcional com Ollama -------------
+
+def run_cover(input_path: Optional[Path], model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+    import gc
+    import torch
+    from diffusers import StableDiffusionPipeline
+
+    prompt = str(params.get("prompt", "")).strip()
+    if not prompt or len(prompt) > 12000:
+        raise ValueError("Informe um prompt de até 12000 caracteres")
+    progress(0.05, "carregando DreamShaper 8 — a primeira execução baixa vários GB e, sem GPU, pode demorar bastante")
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    pipe = StableDiffusionPipeline.from_pretrained(
+        "Lykon/dreamshaper-8", cache_dir=str(MODELS / "huggingface"),
+        torch_dtype=torch.float16 if device == "cuda" else torch.float32,
+        use_safetensors=True,
+    )
+    try:
+        if device == "cuda":
+            pipe.enable_attention_slicing()
+            pipe.enable_vae_slicing()
+            pipe.enable_model_cpu_offload()
+        else:
+            pipe.to(device)
+        seed = int(params.get("seed", 0))
+        generator = torch.Generator(device=device).manual_seed(seed)
+        steps = 25
+
+        def on_step(pipeline, step_index, timestep, callback_kwargs):
+            # Diffusers chama a cada passo de difusão: 0.2 (carregado) → 0.9.
+            progress(0.2 + 0.7 * ((step_index + 1) / steps),
+                     f"gerando imagem · passo {step_index + 1}/{steps}")
+            return callback_kwargs
+
+        image = pipe(prompt, width=768, height=432, num_inference_steps=steps,
+                     generator=generator, callback_on_step_end=on_step).images[0]
+        image.save(out / "cover.png")
+        progress(0.95, "finalizando")
+        return ["cover.png"]
+    finally:
+        del pipe
+        gc.collect()
+        if device == "cuda":
+            torch.cuda.empty_cache()
+
+
+def run_cover_prompt(input_path: Optional[Path], model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+    text = str(params.get("text", "")).strip()
+    if not text or len(text) > 12000:
+        raise ValueError("Informe um texto de até 12000 caracteres")
+    # Fixed internal endpoint and model: never forward credentials or a user URL.
+    url = os.environ.get("KIKARRO_OLLAMA_URL", "http://ollama:11434").rstrip("/")
+    model = "qwen2.5:3b"
+    progress(0.1, "consultando Ollama")
+    payload = json.dumps({
+        "model": model,
+        "prompt": "Write a concise English visual description for a 16:9 music cover inspired by the following text. No typography or text in the image. Return only the image prompt.\n\n" + text,
+        "stream": False,
+        "keep_alive": 0,
+    }).encode("utf-8")
+    try:
+        request = urllib.request.Request(url + "/api/generate", data=payload,
+            headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=900) as response:
+                result = json.load(response)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            # Primeira utilização: baixa o modelo com progresso real (stream).
+            progress(0.12, "baixando modelo Ollama (qwen2.5:3b, ~2 GB) — pode demorar")
+            pull = urllib.request.Request(url + "/api/pull",
+                data=json.dumps({"model": model, "stream": True}).encode("utf-8"),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(pull, timeout=3600) as response:
+                for line in response:
+                    try:
+                        chunk = json.loads(line.decode("utf-8"))
+                    except ValueError:
+                        continue
+                    if chunk.get("error"):
+                        raise RuntimeError(str(chunk["error"])[:300])
+                    total, done = chunk.get("total"), chunk.get("completed")
+                    if isinstance(total, int) and isinstance(done, int) and total > 0:
+                        progress(0.12 + 0.55 * (done / total),
+                                f"baixando modelo Ollama · {done / 1e9:.1f}/{total / 1e9:.1f} GB")
+                    elif chunk.get("status"):
+                        progress(0.3, str(chunk["status"])[:120])
+            progress(0.75, "consultando Ollama")
+            with urllib.request.urlopen(request, timeout=900) as response:
+                result = json.load(response)
+    except Exception as exc:
+        raise RuntimeError("Ollama indisponível ou modelo não instalado. Verifique se o perfil image está ativo: docker compose --profile image up -d") from exc
+    suggestion = str(result.get("response", "")).strip()
+    if not suggestion:
+        raise RuntimeError("Ollama retornou uma resposta vazia")
+    (out / "prompt.txt").write_text(suggestion, encoding="utf-8")
+    return ["prompt.txt"]
+
+
+register_service("cover", "Gerar capa (DreamShaper 8)", [
+    {"id": "dreamshaper-8", "label": "DreamShaper 8 · 768×432", "installed": module_available("diffusers")}
+], run_cover, needs_file=False)
+register_service("cover-prompt", "Sugerir prompt de capa (Ollama)", [
+    {"id": "qwen2.5:3b", "label": "Qwen 2.5 3B", "installed": False}
+], run_cover_prompt, needs_file=False)
+
+
+# --- Instalação antecipada dos modelos ---------------------------------------
+# Baixa tudo com progresso por etapa, para o primeiro uso de cada serviço não
+# "travar" em silêncio. O Ollama reporta bytes reais; os demais, etapas.
+
+_INSTALL_STEPS: list[dict] = [
+    {
+        "id": "separate",
+        "label": "Separação vocal (MDX-Net Inst HQ 5)",
+        "weight": 0.03,
+        "run": lambda: _install_separate(),
+    },
+    {
+        "id": "align",
+        "label": "Alinhamento (Whisper base)",
+        "weight": 0.05,
+        "run": lambda: _install_align(),
+    },
+    {
+        "id": "transcribe",
+        "label": "Transcrição (Whisper small)",
+        "weight": 0.06,
+        "run": lambda: _install_transcribe(),
+    },
+    {
+        "id": "cover",
+        "label": "Capa (DreamShaper 8 · vários GB)",
+        "weight": 0.51,
+        "run": lambda: _install_cover(),
+    },
+    {
+        "id": "cover-prompt",
+        "label": "Sugestão de prompt (Ollama qwen2.5:3b · ~2 GB)",
+        "weight": 0.35,
+        "run": lambda: _install_ollama(),
+    },
+]
+
+
+def _install_separate() -> None:
+    tmp = DATA / "tmp-install"
+    tmp.mkdir(parents=True, exist_ok=True)
+    try:
+        from audio_separator import Separator as _OldSeparator
+        _OldSeparator(model_filename="UVR-MDX-NET-Inst_HQ_5.onnx",
+                      model_file_dir=str(MODELS / "uvr"), output_dir=str(tmp))
+    except (ImportError, TypeError):
+        from audio_separator.separator import Separator
+        sep = Separator(model_file_dir=str(MODELS / "uvr"), output_dir=str(tmp))
+        sep.load_model("UVR-MDX-NET-Inst_HQ_5.onnx")
+
+
+def _install_align() -> None:
+    import stable_whisper
+    stable_whisper.load_model("base")
+
+
+def _install_transcribe() -> None:
+    from faster_whisper import WhisperModel
+    WhisperModel("small", device="auto", compute_type="int8", download_root=str(MODELS / "hf"))
+
+
+def _install_cover() -> None:
+    import torch
+    from diffusers import StableDiffusionPipeline
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    StableDiffusionPipeline.from_pretrained(
+        "Lykon/dreamshaper-8", cache_dir=str(MODELS / "huggingface"),
+        torch_dtype=torch.float16 if device == "cuda" else torch.float32,
+        use_safetensors=True,
+    )
+
+
+def _install_ollama() -> None:
+    url = os.environ.get("KIKARRO_OLLAMA_URL", "http://ollama:11434").rstrip("/")
+    pull = urllib.request.Request(url + "/api/pull",
+        data=json.dumps({"model": "qwen2.5:3b", "stream": True}).encode("utf-8"),
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(pull, timeout=3600) as response:
+        for line in response:
+            try:
+                chunk = json.loads(line.decode("utf-8"))
+            except ValueError:
+                continue
+            if chunk.get("error"):
+                raise RuntimeError(str(chunk["error"])[:300])
+
+
+def run_install_models(input_path: Optional[Path], model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+    import gc
+    import torch
+
+    wanted = params.get("steps")
+    steps = [s for s in _INSTALL_STEPS if not wanted or s["id"] in wanted]
+    report: list[dict] = []
+    accumulated = 0.0
+    total_weight = sum(s["weight"] for s in steps) or 1.0
+    for step in steps:
+        progress(min(0.98, accumulated / total_weight), f"baixando {step['label']}")
+        ok, error = True, None
+        try:
+            step["run"]()
+        except Exception as exc:  # noqa: BLE001 — relatório continua com os demais
+            ok, error = False, str(exc)[:300]
+        report.append({"id": step["id"], "ok": ok, "error": error})
+        accumulated += step["weight"] / total_weight
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    progress(1.0, "instalação concluída")
+    (out / "install.json").write_text(json.dumps({"steps": report}, ensure_ascii=False), encoding="utf-8")
+    return ["install.json"]
+
+
+register_service("install-models", "Instalar/baixar modelos com antecedência", [
+    {"id": "all", "label": "Todos os modelos (~7–8 GB)", "installed": True}
+], run_install_models, needs_file=False)
+
+
 # ---------------------------------------------------------------------------
 # Fila de trabalhos
 # ---------------------------------------------------------------------------
@@ -384,6 +629,7 @@ def public_job(job: dict) -> dict:
         "inputHash": job.get("inputHash"),
         "files": job.get("files"),
         "error": job.get("error"),
+        "note": job.get("note") or None,
         "createdAt": job.get("createdAt"),
     }
 
@@ -679,6 +925,10 @@ audio-separator>=0.48
 stable-ts>=2.19
 faster-whisper>=1.0
 yt-dlp>=2025.1.1
+diffusers>=0.33,<0.37
+transformers>=4.41,<5
+accelerate>=1,<2
+safetensors>=0.4
 EOF
 
 cat > "$DEST/Dockerfile" <<'EOF'
@@ -688,9 +938,10 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
 # torch CPU primeiro: evita puxar a stack CUDA (~2,5GB) em máquinas sem GPU.
 RUN pip install --no-cache-dir torch torchaudio torchvision \
-      --index-url https://download.pytorch.org/whl/cpu \
+      --index-url ${TORCH_INDEX} \
  && pip install --no-cache-dir -r requirements.txt
 COPY app/ /app
 ENV KIKARRO_MODELS_DIR=/models KIKARRO_DATA_DIR=/data
@@ -714,11 +965,30 @@ services:
       - kikarro-models:/models
       - kikarro-data:/data
     restart: unless-stopped
-
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["image"]
+    volumes:
+      - kikarro-ollama:/root/.ollama
+    restart: unless-stopped
 volumes:
   kikarro-models:
   kikarro-data:
+  kikarro-ollama:
 EOF
+
+if [[ "$GPU" == "1" ]]; then
+cat > "$DEST/docker-compose.gpu.yml" <<'EOF'
+services:
+  kikarro:
+    build:
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu124
+    gpus: all
+  ollama:
+    gpus: all
+EOF
+fi
 
 cat > "$DEST/.env" <<EOF
 KIKARRO_TOKEN=$TOKEN
@@ -727,13 +997,17 @@ EOF
 cat > "$DEST/README.md" <<EOF
 # ki-karro-oke-server (gerado localmente — não versionado)
 
-Subir:    docker compose up -d --build
-Parar:    docker compose down
-Docs:     http://localhost:8000/docs
-Token:    $TOKEN
+Subir (com Ollama): docker compose --profile image up -d --build
+Parar:              docker compose --profile image down
+GPU NVIDIA:         docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build
+Docs:               http://localhost:8000/docs
+Token:              $TOKEN
 
 No editor: aba Plugins → "servidores" → adicionar http://localhost:8000
-           com o token acima. Modelos baixam na 1ª execução de cada serviço.
+            com o token acima. Modelos baixam na 1ª execução de cada serviço,
+            dentro do contêiner (não no terminal): DreamShaper 8 (vários GB)
+            para capas; qwen2.5:3b (~2 GB) para sugestões com Ollama.
+O perfil GPU exige drivers NVIDIA e NVIDIA Container Toolkit.
 EOF
 
 # Mantém a pasta gerada fora do git.
@@ -744,13 +1018,21 @@ fi
 echo "✓ arquivos gerados em $DEST/"
 
 if [[ "$BUILD" == "1" ]]; then
-  echo "→ docker compose up -d --build (primeira vez baixa ~2–4GB; pode levar vários minutos)…"
-  (cd "$DEST" && docker compose up -d --build)
+  echo "→ docker compose --profile image up -d --build (rebuild + Ollama; pode levar vários minutos)…"
+  if [[ "$GPU" == "1" ]]; then
+    (cd "$DEST" && docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build)
+  else
+    (cd "$DEST" && docker compose --profile image up -d --build)
+  fi
   echo
   echo "✓ Servidor no ar: http://localhost:8000  (token: $TOKEN)"
   echo "  No editor: aba Plugins → 'servidores' → adicionar http://localhost:8000 (token: $TOKEN)"
   echo "  Docs/OpenAPI: http://localhost:8000/docs"
 else
-  echo "Para subir: cd $DEST && docker compose up -d --build"
+  if [[ "$GPU" == "1" ]]; then
+    echo "Para subir: cd $DEST && docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build"
+  else
+    echo "Para subir: cd $DEST && docker compose --profile image up -d --build"
+  fi
   echo "Token gerado: $TOKEN"
 fi

@@ -14,7 +14,7 @@ import type {
 	ServiceServer,
 } from '$lib/kary/services/types'
 
-export type PluginCategory = 'lyrics' | 'audio' | 'processing' | 'visual'
+export type PluginCategory = 'lyrics' | 'parody' | 'timing' | 'audio' | 'processing' | 'visual'
 
 export type PluginValue = string | number | boolean
 
@@ -41,6 +41,9 @@ export interface PluginOption {
 }
 
 export type PluginTone = 'info' | 'success' | 'error'
+
+/** Where a plugin executes: the browser, the local Docker server, or an online service. */
+export type PluginRuntime = 'local' | 'server' | 'online'
 
 /** Decoded mono mix of an audio track, for local DSP plugins. */
 export interface MonoAudioData {
@@ -111,6 +114,11 @@ export interface KaryPlugin {
 	/** Server service this plugin needs ('separate', 'align', 'transcribe'...).
 	 * Local-only plugins leave it unset and never see the connection block. */
 	service?: string
+	/** Where this plugin executes, for the sidebar runtime icons.
+	 * Derived from `service` when omitted (server plugins → ['server']). */
+	runtime?: PluginRuntime[]
+	/** Dedicated prompt assistant UI hosted by the plugin panel. */
+	assistant?: 'image' | 'parody'
 	/** Fields rendered by the generic plugin panel. Dynamic so defaults can use the project. */
 	fields?: (ctx: PluginContext) => PluginField[]
 	/** File-based plugins get a file input instead of fields. */

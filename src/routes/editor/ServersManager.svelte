@@ -3,8 +3,11 @@
 	import { appSettings } from './state.svelte'
 	import {
 		cancelJob,
+		createJob,
+		fetchCapabilities,
 		fetchJobFile,
 		listJobs,
+		pollJob,
 		testServer,
 		type ServerTestResult,
 	} from '$lib/kary/services/client'
@@ -65,6 +68,80 @@
 		busy = true
 		tests[id] = await testServer(server)
 		busy = false
+	}
+
+	// Pre-download of every model with a visible progress bar per server.
+	let installState = $state<
+		Record<string, { progress: number | null; note: string; done: string }>
+	>({})
+
+	async function handleInstallModels(id: string): Promise<void> {
+		const server = registry.servers.find((s) => s.id === id)
+		if (!server || installState[id]) return
+		try {
+			const capabilities = await fetchCapabilities(server, { timeoutMs: 8000 })
+			if (!capabilities.services.some((service) => service.id === 'install-models')) {
+				installState[id] = {
+					progress: null,
+					note: '',
+					done: t(
+						'Esta instalação é antiga — rode bash scripts/install-ki-karro-oke-server.sh para regenerá-la.',
+						'This install is outdated — run bash scripts/install-ki-karro-oke-server.sh to regenerate it.',
+					),
+				}
+				return
+			}
+		} catch {
+			installState[id] = {
+				progress: null,
+				note: '',
+				done: t('Não foi possível falar com o servidor.', 'Could not reach the server.'),
+			}
+			return
+		}
+		if (
+			!window.confirm(
+				t(
+					'Baixar agora todos os modelos (~7–8 GB no total)? Eles ficam guardados no servidor e não baixam de novo.',
+					'Download every model now (~7–8 GB total)? They are stored on the server and are not downloaded again.',
+				),
+			)
+		) {
+			return
+		}
+		installState[id] = { progress: 0, note: t('Enviando tarefa…', 'Submitting job…'), done: '' }
+		try {
+			const created = await createJob(server, { service: 'install-models', params: {} })
+			const job = await pollJob(server, created.jobId, {
+				onUpdate: (current) => {
+					installState[id] = {
+						progress: current.progress ?? 0,
+						note: `${current.state}${current.note ? ` · ${current.note}` : ''}`,
+						done: '',
+					}
+				},
+			})
+			installState[id] = {
+				progress: null,
+				note: '',
+				done:
+					job.state === 'done'
+						? t(
+								'Modelos instalados. O relatório detalhado está em “tarefas e resultados”.',
+								'Models installed. The detailed report is under “jobs and results”.',
+							)
+						: t(
+								`Instalação falhou: ${job.error ?? job.state}`,
+								`Install failed: ${job.error ?? job.state}`,
+							),
+			}
+		} catch (error) {
+			installState[id] = {
+				progress: null,
+				note: '',
+				done: error instanceof Error ? error.message : String(error),
+			}
+		}
 	}
 
 	const defaultServer = $derived(
@@ -141,6 +218,40 @@
 	</h4>
 
 	{#if registry.servers.length === 0}
+		<details class="mb-2 rounded border border-zinc-700 bg-zinc-800/40 px-3 py-2" open>
+			<summary class="cursor-pointer font-medium text-zinc-200">
+				{t('Como instalar o servidor local?', 'How to install the local server?')}
+			</summary>
+			<div class="mt-2 space-y-1.5 text-zinc-400">
+				<p>
+					{t(
+						'Requisitos: Docker + ~10 GB livres. Na pasta do projeto, rode o instalador — ele gera e sobe tudo:',
+						'Requirements: Docker + ~10 GB free. In the project folder, run the installer — it generates and starts everything:',
+					)}
+				</p>
+				<code class="block rounded bg-zinc-950 px-2 py-1 text-[11px] text-sky-200">
+					bash scripts/install-ki-karro-oke-server.sh
+				</code>
+				<p>
+					{t(
+						'Ele imprime um token. Depois cadastre aqui: URL http://localhost:8000 e o token. Guia completo em docs/INSTALACAO.md.',
+						'It prints a token. Then register it here: URL http://localhost:8000 and the token. Full guide at docs/INSTALACAO.md.',
+					)}
+				</p>
+				<p class="text-zinc-500">
+					{t(
+						'Esqueceu o token? Ele fica salvo na instalação: cat ki-karro-oke-server/.env (linha KIKARRO_TOKEN=).',
+						'Forgot the token? It is stored in the install: cat ki-karro-oke-server/.env (line KIKARRO_TOKEN=).',
+					)}
+				</p>
+				<p class="text-zinc-500">
+					{t(
+						'GPU NVIDIA: acrescente --gpu (exige NVIDIA Container Toolkit).',
+						'NVIDIA GPU: add --gpu (requires NVIDIA Container Toolkit).',
+					)}
+				</p>
+			</div>
+		</details>
 		<p class="mb-2 text-zinc-500">
 			{t(
 				'Nenhum ainda. Ex.: http://localhost:8000 (instalador em scripts/install-ki-karro-oke-server.sh).',
@@ -177,10 +288,23 @@
 					{/if}
 					<button
 						class="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-700 disabled:opacity-40"
-						disabled={busy}
+						disabled={busy || !!installState[server.id]}
 						onclick={() => handleTest(server.id)}
 					>
 						{t('Testar', 'Test')}
+					</button>
+					<button
+						class="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-sky-300 hover:bg-zinc-700 disabled:opacity-40"
+						disabled={installState[server.id]?.progress != null}
+						title={t(
+							'Baixa todos os modelos com antecedência, com barra de progresso',
+							'Pre-downloads every model, with a progress bar',
+						)}
+						onclick={() => handleInstallModels(server.id)}
+					>
+						{installState[server.id]?.progress != null
+							? t('Instalando…', 'Installing…')
+							: t('Instalar modelos', 'Install models')}
 					</button>
 					<button
 						class="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-red-300 hover:bg-red-950/40"
@@ -188,6 +312,39 @@
 					>
 						{t('Remover', 'Remove')}
 					</button>
+					{#if installState[server.id]}
+						{@const install = installState[server.id]}
+						<div class="w-full space-y-1">
+							{#if install.progress != null}
+								<div
+									class="h-1.5 w-full overflow-hidden rounded-full border border-zinc-700 bg-zinc-900"
+									role="progressbar"
+									aria-valuemin="0"
+									aria-valuemax="100"
+									aria-valuenow={Math.round(install.progress * 100)}
+								>
+									<div
+										class="h-full rounded-full bg-sky-600 transition-[width] duration-300"
+										style="width: {Math.round(install.progress * 100)}%"
+									></div>
+								</div>
+							{/if}
+							{#if install.note}
+								<p role="status" class="text-[10px] text-zinc-400">{install.note}</p>
+							{/if}
+							{#if install.done}
+								<p
+									class="text-[10px] {install.done.startsWith('Instalação falhou') ||
+									install.done.startsWith('Não foi') ||
+									install.done.startsWith('Esta instalação')
+										? 'text-red-300'
+										: 'text-emerald-300'}"
+								>
+									{install.done}
+								</p>
+							{/if}
+						</div>
+					{/if}
 				</div>
 			{/each}
 		</div>

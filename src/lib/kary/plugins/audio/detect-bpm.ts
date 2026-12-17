@@ -20,7 +20,7 @@ function relationToBest(bpm: number, bestBpm: number): string | undefined {
 
 export const detectBpmPlugin: KaryPlugin = {
 	id: 'audio.detect-bpm',
-	name: 'Detectar BPM (análise local)',
+	name: 'Detectar BPM',
 	description:
 		'Estima o andamento (BPM = batidas por minuto, o "pulso" da música) a partir do áudio carregado, direto no navegador — nada é enviado para fora. Escolha um candidato para aplicar no grid de batidas da timeline.',
 	category: 'audio',

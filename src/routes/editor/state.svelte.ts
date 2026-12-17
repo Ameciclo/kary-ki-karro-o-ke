@@ -22,6 +22,7 @@ import {
 } from '$lib/kary/storage'
 import { parseLyrics } from '$lib/kary/lyrics/parser'
 import { metronomeTick, resetMetronome } from '$lib/kary/metronome'
+import { pluginsUi } from './plugins-panel-state.svelte'
 export { fitCountdownGrid } from '$lib/kary/countdown'
 import { prepareLines, type Segment } from '$lib/kary/lyrics/layout'
 import { createTombstone, reconcile } from '$lib/kary/lyrics/reconcile'
@@ -426,6 +427,13 @@ export function createPluginContext(): PluginContext | null {
 				const job = await pollJob(server, jobId, {
 					intervalMs: 1500,
 					onUpdate: (job_) => {
+						// Mirror into the plugins panel UI (progress bar + phase note).
+						pluginsUi.job = {
+							state: job_.state,
+							progress: job_.progress ?? null,
+							note: job_.note ?? '',
+							queuedAhead: job_.queuedAhead ?? null,
+						}
 						const percent = job_.progress != null ? Math.round(job_.progress * 100) : null
 						if (percent != null && percent !== lastPercent) {
 							lastPercent = percent
@@ -450,6 +458,8 @@ export function createPluginContext(): PluginContext | null {
 					{ id: toastId },
 				)
 				throw error
+			} finally {
+				pluginsUi.job = null
 			}
 		},
 		async downloadSearch(query) {
