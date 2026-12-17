@@ -715,9 +715,9 @@ def setup_page() -> HTMLResponse:
                  "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"},
     )
 
-@app.get("/favicon.svg")
+@app.get("/favicon-ameciclo.svg")
 def favicon() -> FileResponse:
-    return FileResponse(Path(__file__).parent / "favicon.svg", media_type="image/svg+xml")
+    return FileResponse(Path(__file__).parent / "favicon-ameciclo.svg", media_type="image/svg+xml")
 
 
 @app.get("/search")
@@ -939,7 +939,7 @@ def job_file(job_id: str, name: str, authorization: str = Header(default="")) ->
 PYEOF
 
 cp "$SCRIPT_DIR/server-setup.html" "$DEST/app/setup.html"
-cp "$SCRIPT_DIR/../static/favicon.svg" "$DEST/app/favicon.svg"
+cp "$SCRIPT_DIR/../static/favicon-ameciclo.svg" "$DEST/app/favicon-ameciclo.svg"
 
 # ---------------------------------------------------------------------------
 cat > "$DEST/requirements.txt" <<'EOF'
