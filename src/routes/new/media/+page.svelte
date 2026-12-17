@@ -68,6 +68,7 @@
 	let downloadError = $state('')
 	let searchResults = $state<DownloadSearchResult[]>([])
 	let addServerOpen = $state(false)
+	let serverDialogTab = $state<'add' | 'edit'>('add')
 	let registry = $state(loadServiceRegistry())
 	let serverId = $state('')
 	let aborter: AbortController | null = null
@@ -545,6 +546,7 @@
 					onchange={(e) => {
 						const value = e.currentTarget.value
 						if (value === '__add__') {
+							serverDialogTab = 'add'
 							addServerOpen = true
 							e.currentTarget.value = serverId
 							return
@@ -563,9 +565,12 @@
 				<button
 					type="button"
 					class="text-sky-300 hover:underline"
-					onclick={() => (addServerOpen = true)}
+					onclick={() => {
+						serverDialogTab = 'edit'
+						addServerOpen = true
+					}}
 				>
-					+ {t('Adicionar servidor', 'Add server')}
+					{t('Editar servidores', 'Edit servers')}
 				</button>
 				<a
 					class="text-zinc-400 underline hover:text-zinc-200"
@@ -578,7 +583,9 @@
 			</div>
 			{#if addServerOpen}<AddServerDialog
 					open
+					initialTab={serverDialogTab}
 					onclose={() => (addServerOpen = false)}
+					onchanged={refreshServers}
 					onadded={(id) => {
 						refreshServers()
 						serverId = id
