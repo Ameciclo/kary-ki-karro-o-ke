@@ -50,6 +50,21 @@ class ServerSetupTest(unittest.TestCase):
         self.assertEqual(self.client.get("/jobs").status_code, 401)
         self.assertEqual(self.client.post("/jobs", data={"service": "install-models"}).status_code, 401)
 
+    def test_cors_allows_editor_alias_but_not_arbitrary_origins(self):
+        for origin in ("http://karaoke.localhost:5173", "http://localhost:5173"):
+            response = self.client.options("/jobs", headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization",
+            })
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["access-control-allow-origin"], origin)
+        for origin in ("http://evil.karaoke.localhost:5173", "https://karaoke.localhost.attacker.test"):
+            response = self.client.options("/jobs", headers={
+                "Origin": origin, "Access-Control-Request-Method": "POST"
+            })
+            self.assertNotEqual(response.status_code, 200)
+
     def test_selection_validated_and_retry_is_not_cached(self):
         headers = {"Authorization": "Bearer test-token"}
         for steps in ([], ["unknown"], "cover", [None]):

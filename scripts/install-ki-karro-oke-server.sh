@@ -101,7 +101,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=os.environ.get(
-        "KIKARRO_CORS", r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+        "KIKARRO_CORS", r"^https?://(localhost|karaoke\.localhost|127\.0\.0\.1)(:\d+)?$"
     ),
     allow_methods=["*"],
     allow_headers=["*"],

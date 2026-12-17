@@ -65,6 +65,9 @@ export default defineConfig({
 		exclude: ['@ffmpeg/ffmpeg'],
 	},
 	server: {
+		// Bind to IPv4 loopback so both localhost and browser-resolved
+		// karaoke.localhost reach the same development server, without LAN exposure.
+		host: '127.0.0.1',
 		headers: {
 			'Cross-Origin-Opener-Policy': 'same-origin',
 			'Cross-Origin-Embedder-Policy': 'require-corp',

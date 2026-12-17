@@ -39,6 +39,18 @@ bun run dev
 ```
 
 Abra o endereço mostrado no terminal (normalmente `http://localhost:5173`).
+Em navegadores que resolvem nomes `.localhost`, também é possível usar
+`http://karaoke.localhost:5173` — se o terminal mostrar outra porta, use essa
+porta no endereço amigável. O nome sem porta só funciona se houver um servidor
+configurado para atendê-lo na porta 80, o que este instalador não faz.
+
+**Atenção aos projetos existentes:** `karaoke.localhost` e `localhost` são
+origens diferentes no navegador. Projetos e servidores cadastrados em um
+endereço não aparecem automaticamente no outro, nem em outra porta. Continue
+usando o endereço antigo ou exporte seus projetos como `.kary` e importe-os
+no novo endereço; cadastre novamente o servidor. Não limpe os dados do endereço
+antigo antes de conferir os backups. Se o nome amigável não abrir no seu
+navegador, use o endereço `localhost` mostrado no terminal.
 
 ## 3. Instalar o servidor de processamento (opcional, recomendado)
 
