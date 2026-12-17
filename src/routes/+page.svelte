@@ -136,15 +136,15 @@
 </script>
 
 <svelte:head>
-	<title>{import.meta.env.DEV && '[dev] '}{t('Início', 'Home')} - kary</title>
+	<title>{import.meta.env.DEV && '[dev] '}{t('Início', 'Home')} - Ki-Karro-Okê</title>
 </svelte:head>
 
 <div class="flex h-screen">
 	<aside class="flex w-64 shrink-0 flex-col gap-6 border-r border-zinc-700 p-6">
 		<StorageBlockedBanner />
 		<div>
-			<h1 class="text-3xl font-bold text-zinc-50">kary</h1>
-			<h2 class="text-sm text-zinc-400">{t('editor de karaokês', 'a karaoke song editor')}</h2>
+			<h1 class="text-2xl font-bold text-zinc-50">Ki-Karro-Okê</h1>
+			<h2 class="text-sm text-zinc-400">{t('derivado do Kary', 'derived from Kary')}</h2>
 		</div>
 
 		<div class="flex flex-col gap-3">
