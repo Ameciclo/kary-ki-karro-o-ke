@@ -79,6 +79,9 @@ bash scripts/install-ki-karro-oke-server.sh
 - Abra **http://localhost:8000/**, cole o token e escolha os modelos que deseja
   baixar. A página mostra o andamento e o resultado de cada modelo; você pode
   voltar depois para preparar outros. Ela não cadastra o servidor no editor.
+- A página permite solicitar o cancelamento. Os próximos modelos não serão
+  iniciados, mas algumas bibliotecas precisam terminar a etapa atual; o Ollama
+  pode continuar o download independentemente. Modelos concluídos são mantidos.
 - A imagem Docker ainda inclui os programas de todos os serviços: a seleção nessa
   página controla o download antecipado dos **modelos**, não o tamanho inicial
   da imagem. Alguns modelos também são baixados automaticamente no primeiro uso.

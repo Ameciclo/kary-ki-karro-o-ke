@@ -527,7 +527,7 @@ _INSTALL_STEPS: list[dict] = [
         "id": "cover-prompt",
         "label": "Sugestão de prompt (Ollama qwen2.5:3b · ~2 GB)",
         "weight": 0.35,
-        "run": lambda: _install_ollama(),
+        "run": lambda progress, cancelled: _install_ollama(progress, cancelled),
     },
 ]
 
@@ -566,43 +566,62 @@ def _install_cover() -> None:
     )
 
 
-def _install_ollama() -> None:
+def _install_ollama(progress: Callable[[float, str], None], cancelled: Callable[[], bool]) -> None:
     url = os.environ.get("KIKARRO_OLLAMA_URL", "http://ollama:11434").rstrip("/")
     pull = urllib.request.Request(url + "/api/pull",
         data=json.dumps({"model": "qwen2.5:3b", "stream": True}).encode("utf-8"),
         headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(pull, timeout=3600) as response:
         for line in response:
+            if cancelled():
+                raise JobCancelled()
             try:
                 chunk = json.loads(line.decode("utf-8"))
             except ValueError:
                 continue
             if chunk.get("error"):
                 raise RuntimeError(str(chunk["error"])[:300])
+            total, completed = chunk.get("total"), chunk.get("completed")
+            if isinstance(total, int) and isinstance(completed, int) and total > 0:
+                progress(min(1.0, completed / total), "Progresso da camada atual do Ollama")
 
 
-def run_install_models(input_path: Optional[Path], model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+def run_install_models(input_path: Optional[Path], model: str, params: dict, out: Path, progress: ProgressFn,
+                       update: Optional[Callable[[str, str, Optional[str], Optional[float]], Optional[bool]]] = None,
+                       cancelled: Optional[Callable[[], bool]] = None) -> list:
     import gc
     import torch
 
     wanted = params.get("steps")
     steps = [s for s in _INSTALL_STEPS if wanted is None or s["id"] in wanted]
+    update = update or (lambda _id, _state, _error, _fraction: None)
+    cancelled = cancelled or (lambda: False)
     report: list[dict] = []
     accumulated = 0.0
     total_weight = sum(s["weight"] for s in steps) or 1.0
     for step in steps:
+        if cancelled() or update(step["id"], "running", None, None) is False:
+            update(step["id"], "cancelled", None, None)
+            report.append({"id": step["id"], "ok": False, "error": None, "state": "cancelled"})
+            continue
         progress(min(0.98, accumulated / total_weight), f"baixando {step['label']}")
-        ok, error = True, None
+        state, error = "done", None
         try:
-            step["run"]()
+            if step["id"] == "cover-prompt":
+                step["run"](lambda fraction, note: update(step["id"], "running", note, fraction), cancelled)
+            else:
+                step["run"]()
+        except JobCancelled:
+            state = "cancelled"
         except Exception as exc:  # noqa: BLE001 — relatório continua com os demais
-            ok, error = False, str(exc)[:300]
-        report.append({"id": step["id"], "ok": ok, "error": error})
+            state, error = "error", str(exc)[:300]
+        update(step["id"], state, error, None)
+        report.append({"id": step["id"], "ok": state == "done", "error": error, "state": state})
         accumulated += step["weight"]
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-    progress(1.0, "instalação concluída")
+    progress(1.0, "instalação cancelada" if cancelled() else "instalação concluída")
     (out / "install.json").write_text(json.dumps({"steps": report}, ensure_ascii=False), encoding="utf-8")
     return ["install.json"]
 
@@ -635,6 +654,8 @@ def public_job(job: dict) -> dict:
         "error": job.get("error"),
         "note": job.get("note") or None,
         "createdAt": job.get("createdAt"),
+        "cancelRequested": bool(job.get("cancelRequested")),
+        "steps": [dict(step) for step in job.get("steps", [])],
     }
 
 
@@ -670,9 +691,28 @@ def worker() -> None:
                     job["progress"] = max(0.0, min(1.0, fraction))
                     job["note"] = note
 
-            files = service["run"](job["inputPath"], job["model"], job["params"], out, progress)
+            def is_cancelled() -> bool:
+                with _jobs_lock:
+                    return bool(job.get("cancelRequested"))
+
+            def update_step(step_id: str, state: str, detail: Optional[str], fraction: Optional[float]) -> bool:
+                with _jobs_lock:
+                    if state == "running" and job.get("cancelRequested"):
+                        return False
+                    for item in job.get("steps", []):
+                        if item["id"] == step_id:
+                            item.update(state=state, error=detail if state == "error" else None,
+                                        note=detail if state == "running" else None, progress=fraction)
+                            break
+                    return True
+
+            if job["service"] == "install-models":
+                files = run_install_models(job["inputPath"], job["model"], job["params"], out,
+                                           progress, update_step, is_cancelled)
+            else:
+                files = service["run"](job["inputPath"], job["model"], job["params"], out, progress)
             with _jobs_lock:
-                job["state"] = "done"
+                job["state"] = "cancelled" if job.get("cancelRequested") else "done"
                 job["progress"] = 1.0
                 job["files"] = [
                     {"name": f, "sizeBytes": (out / f).stat().st_size} for f in files
@@ -879,6 +919,12 @@ async def create_job(
         "error": None,
         "createdAt": time.time(),
         "note": "",
+        "cancelRequested": False,
+        "steps": [
+            {"id": step["id"], "state": "queued", "error": None, "note": None, "progress": None}
+            for step in _INSTALL_STEPS
+            if service == "install-models" and ("steps" not in parsed or step["id"] in parsed["steps"])
+        ],
     }
     with _jobs_lock:
         _jobs[job["id"]] = job
@@ -915,11 +961,17 @@ def cancel(job_id: str, authorization: str = Header(default="")) -> dict:
         job = _jobs.get(job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="Tarefa não encontrada")
-        if job["state"] in ("done", "error"):
+        if job["state"] in ("done", "error", "cancelled"):
             raise HTTPException(status_code=409, detail="Tarefa já finalizada")
-        job["state"] = "cancelled"
+        job["cancelRequested"] = True
+        if job["state"] == "queued":
+            job["state"] = "cancelled"
+            for step in job.get("steps", []):
+                step["state"] = "cancelled"
+        else:
+            job["note"] = "Cancelamento solicitado; aguardando a etapa atual."
         job["error"] = None
-    return {"ok": True}
+    return {"ok": True, "state": job["state"]}
 
 
 @app.get("/jobs/{job_id}/files/{name}")

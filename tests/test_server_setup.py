@@ -111,6 +111,64 @@ class ServerSetupTest(unittest.TestCase):
         self.assertEqual(report["steps"][1]["error"], "download failed")
         self.assertAlmostEqual(updates[1], 0.03 / 0.54)
 
+    def test_queued_and_running_cancellation(self):
+        headers = {"Authorization": "Bearer test-token"}
+        data = {"service": "install-models", "params": json.dumps({"steps": ["align", "cover"]})}
+        job_id = self.client.post("/jobs", headers=headers, data=data).json()["jobId"]
+        result = self.client.delete(f"/jobs/{job_id}", headers=headers)
+        self.assertEqual(result.json()["state"], "cancelled")
+        job = self.client.get(f"/jobs/{job_id}", headers=headers).json()
+        self.assertTrue(job["cancelRequested"])
+        self.assertEqual([s["state"] for s in job["steps"]], ["cancelled", "cancelled"])
+
+        job_id = self.client.post("/jobs", headers=headers, data=data).json()["jobId"]
+        self.server._jobs[job_id]["state"] = "running"
+        result = self.client.delete(f"/jobs/{job_id}", headers=headers)
+        self.assertEqual(result.json()["state"], "running")
+        job = self.client.get(f"/jobs/{job_id}", headers=headers).json()
+        self.assertTrue(job["cancelRequested"])
+        self.assertEqual(job["state"], "running")
+
+    def test_cancel_during_step_preserves_completion_and_skips_next(self):
+        flag = {"cancelled": False}
+        calls = []
+        states = []
+        def first():
+            calls.append("align")
+            flag["cancelled"] = True
+        steps = [
+            {"id": "align", "label": "align", "weight": 1, "run": first},
+            {"id": "cover", "label": "cover", "weight": 1, "run": lambda: calls.append("cover")},
+        ]
+        torch = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False))
+        with patch.object(self.server, "_INSTALL_STEPS", steps), patch.dict(sys.modules, {"torch": torch}):
+            self.server.run_install_models(None, "", {}, Path(self.tmp.name), lambda *_: None,
+                lambda ident, state, *_: states.append((ident, state)), lambda: flag["cancelled"])
+        self.assertEqual(calls, ["align"])
+        self.assertEqual(states, [("align", "running"), ("align", "done"), ("cover", "cancelled")])
+
+    def test_worker_keeps_cancelled_state_and_report(self):
+        headers = {"Authorization": "Bearer test-token"}
+        data = {"service": "install-models", "params": json.dumps({"steps": ["align", "cover"]})}
+        job_id = self.client.post("/jobs", headers=headers, data=data).json()["jobId"]
+        def install(_input, _model, _params, out, _progress, update, cancelled):
+            update("align", "running", None, None)
+            self.client.delete(f"/jobs/{job_id}", headers=headers)
+            self.assertTrue(cancelled())
+            update("align", "done", None, None)
+            update("cover", "cancelled", None, None)
+            (out / "install.json").write_text('{"steps":[]}')
+            return ["install.json"]
+        with patch.object(self.server._queue, "get", side_effect=[job_id, StopIteration]), \
+             patch.object(self.server, "run_install_models", side_effect=install):
+            with self.assertRaises(StopIteration):
+                self.server.worker()
+        job = self.client.get(f"/jobs/{job_id}", headers=headers).json()
+        self.assertEqual(job["state"], "cancelled")
+        self.assertEqual([s["state"] for s in job["steps"]], ["done", "cancelled"])
+        self.assertEqual(job["files"][0]["name"], "install.json")
+        self.assertEqual(self.client.get(f"/jobs/{job_id}/files/install.json", headers=headers).status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,11 @@
 		label.module span { display: block; margin: .4rem 0 0 1.6rem; }
 		input[type=password] { display: block; box-sizing: border-box; width: 100%; margin-top: .5rem; padding: .7rem; color: white; background: #18181b; border: 1px solid #71717a; border-radius: .3rem; }
 		button { cursor: pointer; background: #e4e4e7; border: 0; border-radius: .3rem; padding: .7rem 1rem; font-weight: bold; color: #18181b; }
-		button:disabled { opacity: .5; cursor: default; } progress { width: 100%; } .error { color: #fca5a5; } .success { color: #86efac; }
+		button:disabled { opacity: .5; cursor: default; } progress { width: 100%; accent-color: #38bdf8; } .error { color: #fca5a5; } .success { color: #86efac; }
+		.waiting-bar { height: .5rem; background: #52525b; border-radius: 1rem; }
+		#report { padding: 0; list-style: none; } #report li { margin: .8rem 0; }
+		#report progress, #report .waiting-bar { display: block; margin-top: .4rem; }
+		code { overflow-wrap: anywhere; } #cancel { background: #7f1d1d; color: white; }
 	</style>
 </head>
 <body>
@@ -33,6 +37,14 @@
 	<label for="token"><strong data-en="Server token">Token do servidor</strong></label>
 	<input id="token" type="password" autocomplete="off" placeholder="Cole o token mostrado pelo instalador">
 	<p class="hint" data-en="Find KIKARRO_TOKEN= in ki-karro-oke-server/.env, inside the folder used for installation. This page does not save the token.">Ele está na linha KIKARRO_TOKEN= do arquivo ki-karro-oke-server/.env, na pasta usada para instalar. O token não é salvo por esta página.</p>
+	<details class="box">
+		<summary data-en="How do I recover my token?">Como recuperar meu token?</summary>
+		<p class="hint" data-en="On the computer hosting the server, open a terminal in the folder where you ran the installer and run this command:">No computador onde o servidor foi instalado, abra um terminal na pasta onde você executou o instalador e rode este comando:</p>
+		<code id="token-command">grep '^KIKARRO_TOKEN=' ki-karro-oke-server/.env</code>
+		<button id="copy-command" type="button" data-en="Copy command">Copiar comando</button>
+		<p class="hint" data-en="Copy only the value after = into the token field. Do not share it. The page cannot read the file automatically.">Copie somente o valor depois de = para o campo de token. Não compartilhe essa senha. A página não lê o arquivo automaticamente.</p>
+		<p id="copy-status" class="hint" role="status"></p>
+	</details>
 	<h2 data-en="Choose models">Escolha os modelos</h2>
 	<form id="setup">
 		<label class="module"><input type="checkbox" value="separate"><strong data-en="Separate vocals and instrumental">Separar voz e instrumental</strong><span class="hint" data-en="MDX-Net model · approximately 66 MB.">Modelo MDX-Net · aproximadamente 66 MB.</span></label>
@@ -44,9 +56,11 @@
 	</form>
 	<section id="progress-section" class="box" hidden aria-live="polite">
 		<strong id="status"></strong>
-		<progress id="progress" max="1"></progress>
 		<p id="note" class="hint"></p>
 		<ul id="report"></ul>
+		<p class="hint" data-en="Cancellation prevents later models from starting. The current library may need to finish; Ollama may continue its download independently. Completed models are kept.">O cancelamento impede o início dos próximos modelos. A biblioteca atual pode precisar terminar; o Ollama pode continuar seu download de forma independente. Modelos concluídos são preservados.</p>
+		<button id="cancel" type="button" hidden data-en="Cancel installation">Cancelar instalação</button>
+		<button id="retry" type="button" hidden data-en="Select failed models">Selecionar modelos que falharam</button>
 	</section>
 	<p id="error" class="error" role="alert"></p>
 	<p class="hint" data-en="Then register the server in Ki-Karro-Okê using http://localhost:8000 and the same token. Installing models does not register the server automatically.">Depois, no Ki-Karro-Okê, cadastre o servidor com o endereço http://localhost:8000 e o mesmo token. A instalação de modelos não cadastra o servidor automaticamente.</p>
@@ -62,14 +76,80 @@
 		document.querySelector('#token').placeholder = t('Cole o token mostrado pelo instalador', 'Paste the token shown by the installer')
 	})
 	const button = document.querySelector('#install')
+	const cancelButton = document.querySelector('#cancel')
+	const retryButton = document.querySelector('#retry')
 	const section = document.querySelector('#progress-section')
 	const status = document.querySelector('#status')
-	const progress = document.querySelector('#progress')
 	const note = document.querySelector('#note')
 	const report = document.querySelector('#report')
 	const error = document.querySelector('#error')
 	const names = { separate: ['Separação vocal', 'Vocal separation'], align: ['Sincronização', 'Alignment'], transcribe: ['Transcrição', 'Transcription'], cover: ['Capa', 'Cover'], 'cover-prompt': ['Sugestão de prompt', 'Prompt suggestion'] }
 	let timer
+	let activeJob = null
+	let lastSteps = []
+	document.querySelector('#copy-command').addEventListener('click', async () => {
+		const message = document.querySelector('#copy-status')
+		try {
+			await navigator.clipboard.writeText(document.querySelector('#token-command').textContent)
+			message.textContent = t('Comando copiado.', 'Command copied.')
+		} catch {
+			message.textContent = t('Não foi possível copiar; selecione o comando acima.', 'Could not copy; select the command above.')
+		}
+	})
+	function renderSteps(steps) {
+		lastSteps = steps
+		report.replaceChildren()
+		const labels = {
+			queued: t('Aguardando', 'Waiting'),
+			running: t('Baixando/preparando', 'Downloading/preparing'),
+			done: t('Concluído', 'Completed'),
+			error: t('Falhou', 'Failed'),
+			cancelled: t('Cancelado', 'Cancelled'),
+		}
+		for (const step of steps) {
+			const item = document.createElement('li')
+			item.className = step.state === 'done' ? 'success' : step.state === 'error' ? 'error' : 'hint'
+			const name = names[step.id] ? t(...names[step.id]) : step.id
+			const line = document.createElement('span')
+			line.textContent = `${name}: ${labels[step.state] || step.state}${step.error ? ` — ${step.error}` : ''}`
+			item.append(line)
+			if (step.state === 'running' && typeof step.progress === 'number') {
+				const bar = document.createElement('progress')
+				bar.max = 1
+				bar.value = step.progress
+				bar.setAttribute('aria-label', `${name}: ${t('progresso da camada atual', 'current layer progress')}`)
+				item.append(bar)
+				const detail = document.createElement('span')
+				detail.className = 'hint'
+				detail.textContent = ` ${t('Camada atual', 'Current layer')}: ${Math.round(step.progress * 100)}%`
+				item.append(detail)
+			} else if (step.state === 'queued' || step.state === 'running') {
+				const bar = document.createElement('div')
+				bar.className = 'waiting-bar'
+				bar.setAttribute('aria-hidden', 'true')
+				item.append(bar)
+			}
+			report.append(item)
+		}
+		const finished = steps.filter(step => ['done', 'error', 'cancelled'].includes(step.state)).length
+		note.textContent = t(`${finished} de ${steps.length} modelos finalizados.`, `${finished} of ${steps.length} models finished.`)
+	}
+	cancelButton.addEventListener('click', async () => {
+		if (!activeJob) return
+		cancelButton.disabled = true
+		try {
+			await request(`/jobs/${encodeURIComponent(activeJob.id)}`, activeJob.token, { method: 'DELETE' })
+			status.textContent = t('Cancelamento solicitado. A etapa atual pode precisar terminar.', 'Cancellation requested. The current step may need to finish.')
+		} catch (e) {
+			error.textContent = `${t('Não foi possível solicitar o cancelamento:', 'Could not request cancellation:')} ${e.message}`
+			cancelButton.disabled = false
+		}
+	})
+	retryButton.addEventListener('click', () => {
+		const failed = new Set(lastSteps.filter(step => step.state === 'error').map(step => step.id))
+		for (const checkbox of form.querySelectorAll('input[type=checkbox]')) checkbox.checked = failed.has(checkbox.value)
+		form.scrollIntoView({ behavior: 'smooth' })
+	})
 	async function request(path, token, options = {}) {
 		const response = await fetch(path, { ...options, headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
 		if (!response.ok) {
@@ -82,30 +162,29 @@
 	async function monitor(id, token) {
 		try {
 			const job = await request(`/jobs/${encodeURIComponent(id)}`, token)
-			status.textContent = job.state === 'queued' ? t('Aguardando na fila…', 'Waiting in queue…') : t('Baixando modelos…', 'Downloading models…')
-			if (typeof job.progress === 'number') progress.value = job.progress
-			else progress.removeAttribute('value')
-			note.textContent = job.note || ''
-			if (job.state === 'done') {
+			status.textContent = job.cancelRequested ? t('Cancelamento solicitado. A etapa atual pode precisar terminar.', 'Cancellation requested. The current step may need to finish.') : job.state === 'queued' ? t('Aguardando na fila…', 'Waiting in queue…') : t('Baixando modelos…', 'Downloading models…')
+			if (Array.isArray(job.steps) && job.steps.length) renderSteps(job.steps)
+			if (job.state === 'done' || job.state === 'cancelled') {
+				if ((!job.steps || !job.steps.length) && job.state === 'done') {
 				const result = await request(`/jobs/${encodeURIComponent(id)}/files/install.json`, token)
 				const steps = Array.isArray(result.steps) ? result.steps : []
 				if (!steps.length) throw new Error(t('Relatório de instalação vazio.', 'Empty installation report.'))
-				status.textContent = steps.every(step => step.ok) ? t('Modelos preparados.', 'Models prepared.') : t('Alguns modelos não foram preparados.', 'Some models could not be prepared.')
-				for (const step of steps) {
-					const item = document.createElement('li')
-					item.className = step.ok ? 'success' : 'error'
-					const name = names[step.id] ? t(...names[step.id]) : step.id
-					item.textContent = `${name}: ${step.ok ? t('concluído', 'completed') : `${t('falhou', 'failed')} — ${step.error || t('erro desconhecido', 'unknown error')}`}`
-					report.append(item)
+					renderSteps(steps.map(step => ({ ...step, state: step.state || (step.ok ? 'done' : 'error') })))
 				}
+				status.textContent = job.state === 'cancelled' ? t('Instalação cancelada.', 'Installation cancelled.') : lastSteps.some(step => step.state === 'error') ? t('Alguns modelos não foram preparados.', 'Some models could not be prepared.') : t('Modelos preparados.', 'Models prepared.')
+				retryButton.hidden = !lastSteps.some(step => step.state === 'error')
+				cancelButton.hidden = true
+				activeJob = null
 				button.disabled = false
 				return
 			}
-			if (job.state === 'error' || job.state === 'cancelled') throw new Error(job.error || t('Tarefa cancelada.', 'Job cancelled.'))
+			if (job.state === 'error') throw new Error(job.error || t('Tarefa falhou.', 'Job failed.'))
 			timer = setTimeout(() => monitor(id, token), 2000)
 		} catch (e) {
 			status.textContent = t('Não foi possível acompanhar a instalação.', 'Could not monitor the installation.')
 			error.textContent = `${e.message} ${t('A tarefa pode continuar no servidor; consulte as tarefas no editor.', 'The job may still be running; check jobs in the editor.')}`
+			cancelButton.hidden = true
+			activeJob = null
 			button.disabled = false
 		}
 	}
@@ -119,8 +198,10 @@
 		if (!steps.length) { error.textContent = t('Escolha pelo menos um modelo.', 'Select at least one model.'); return }
 		button.disabled = true
 		section.hidden = false
-		report.replaceChildren()
-		progress.removeAttribute('value')
+		renderSteps(steps.map(id => ({ id, state: 'queued' })))
+		retryButton.hidden = true
+		cancelButton.hidden = true
+		cancelButton.disabled = false
 		status.textContent = t('Enviando solicitação…', 'Submitting request…')
 		note.textContent = ''
 		try {
@@ -128,6 +209,8 @@
 			data.set('service', 'install-models')
 			data.set('params', JSON.stringify({ steps }))
 			const job = await request('/jobs', token, { method: 'POST', body: data })
+			activeJob = { id: job.jobId, token }
+			cancelButton.hidden = false
 			await monitor(job.jobId, token)
 		} catch (e) {
 			status.textContent = t('Não foi possível iniciar.', 'Could not start.')
