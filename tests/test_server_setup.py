@@ -1,0 +1,95 @@
+"""Integration tests for the generated server; no Docker or AI models required."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ServerSetupTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        temp = Path(cls.tmp.name)
+        script = (ROOT / "scripts/install-ki-karro-oke-server.sh").read_text()
+        source = script.split('cat > "$DEST/app/main.py" <<\'PYEOF\'\n', 1)[1].split("\nPYEOF\n", 1)[0]
+        (temp / "main.py").write_text(source)
+        (temp / "setup.html").write_text((ROOT / "scripts/server-setup.html").read_text())
+        cls.env = patch.dict(os.environ, {
+            "KIKARRO_TOKEN": "test-token",
+            "KIKARRO_DATA_DIR": str(temp / "data"),
+            "KIKARRO_MODELS_DIR": str(temp / "models"),
+        })
+        cls.env.start()
+        spec = importlib.util.spec_from_file_location("generated_server", temp / "main.py")
+        cls.server = importlib.util.module_from_spec(spec)
+        with patch("threading.Thread.start"):
+            spec.loader.exec_module(cls.server)
+        cls.client = TestClient(cls.server.app)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.client.close()
+        cls.env.stop()
+        cls.tmp.cleanup()
+
+    def test_page_public_api_requires_token(self):
+        page = self.client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Configure seu servidor", page.text)
+        self.assertEqual(page.headers["cache-control"], "no-store")
+        self.assertIn("frame-ancestors 'none'", page.headers["content-security-policy"])
+        self.assertEqual(self.client.get("/jobs").status_code, 401)
+        self.assertEqual(self.client.post("/jobs", data={"service": "install-models"}).status_code, 401)
+
+    def test_selection_validated_and_retry_is_not_cached(self):
+        headers = {"Authorization": "Bearer test-token"}
+        for steps in ([], ["unknown"], "cover", [None]):
+            response = self.client.post("/jobs", headers=headers, data={
+                "service": "install-models", "params": json.dumps({"steps": steps})
+            })
+            self.assertEqual(response.status_code, 400)
+        data = {"service": "install-models", "params": json.dumps({"steps": ["cover"]})}
+        first = self.client.post("/jobs", headers=headers, data=data).json()
+        job = self.server._jobs[first["jobId"]]
+        cached = self.server.result_dir(job["resultKey"])
+        cached.mkdir(parents=True)
+        (cached / "_meta.json").write_text('{"files": []}')
+        second = self.client.post("/jobs", headers=headers, data=data).json()
+        self.assertFalse(second["reused"])
+        self.assertNotEqual(job["resultKey"], self.server._jobs[second["jobId"]]["resultKey"])
+
+    def test_selected_steps_and_partial_failures_are_reported(self):
+        calls = []
+        def succeeds():
+            calls.append("separate")
+        def fails():
+            calls.append("cover")
+            raise RuntimeError("download failed")
+        steps = [
+            {"id": "separate", "label": "separate", "weight": 0.03, "run": succeeds},
+            {"id": "align", "label": "align", "weight": 0.05, "run": lambda: calls.append("align")},
+            {"id": "cover", "label": "cover", "weight": 0.51, "run": fails},
+        ]
+        torch = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False))
+        updates = []
+        out = Path(self.tmp.name)
+        with patch.object(self.server, "_INSTALL_STEPS", steps), patch.dict(sys.modules, {"torch": torch}):
+            self.server.run_install_models(None, "", {"steps": ["separate", "cover"]}, out, lambda p, n: updates.append(p))
+        self.assertEqual(calls, ["separate", "cover"])
+        report = json.loads((out / "install.json").read_text())
+        self.assertEqual([step["ok"] for step in report["steps"]], [True, False])
+        self.assertEqual(report["steps"][1]["error"], "download failed")
+        self.assertAlmostEqual(updates[1], 0.03 / 0.54)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -13,6 +13,7 @@
 #   bash scripts/install-ki-karro-oke-server.sh --no-build  # só gera os arquivos
 #   bash scripts/install-ki-karro-oke-server.sh --gpu       # NVIDIA + Ollama
 #   bash scripts/install-ki-karro-oke-server.sh --token MEUTOKEN
+#   bash scripts/install-ki-karro-oke-server.sh --no-open  # não abre o navegador
 #
 # Os programas são elementos existentes (baixados pelo pip dentro do Docker) —
 # por isso a pasta gerada fica fora do repositório.
@@ -20,13 +21,16 @@
 set -euo pipefail
 
 DEST="ki-karro-oke-server"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 BUILD=1
 TOKEN=""
 GPU=0
+OPEN_BROWSER=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-build) BUILD=0 ;;
     --gpu) GPU=1 ;;
+    --no-open) OPEN_BROWSER=0 ;;
     --token) TOKEN="${2:?--token precisa de um valor}"; shift ;;
     *) DEST="$1" ;;
   esac
@@ -80,7 +84,7 @@ from typing import Any, Callable, Optional
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 TOKEN = os.environ.get("KIKARRO_TOKEN", "")
 DATA = Path(os.environ.get("KIKARRO_DATA_DIR", "/data"))
@@ -582,7 +586,7 @@ def run_install_models(input_path: Optional[Path], model: str, params: dict, out
     import torch
 
     wanted = params.get("steps")
-    steps = [s for s in _INSTALL_STEPS if not wanted or s["id"] in wanted]
+    steps = [s for s in _INSTALL_STEPS if wanted is None or s["id"] in wanted]
     report: list[dict] = []
     accumulated = 0.0
     total_weight = sum(s["weight"] for s in steps) or 1.0
@@ -594,7 +598,7 @@ def run_install_models(input_path: Optional[Path], model: str, params: dict, out
         except Exception as exc:  # noqa: BLE001 — relatório continua com os demais
             ok, error = False, str(exc)[:300]
         report.append({"id": step["id"], "ok": ok, "error": error})
-        accumulated += step["weight"] / total_weight
+        accumulated += step["weight"]
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -703,6 +707,14 @@ threading.Thread(target=worker, daemon=True).start()
 def health() -> dict:
     return {"ok": True}
 
+@app.get("/", response_class=HTMLResponse)
+def setup_page() -> HTMLResponse:
+    return HTMLResponse(
+        (Path(__file__).parent / "setup.html").read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                 "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"},
+    )
+
 
 @app.get("/search")
 def search(q: str, authorization: str = Header(default="")) -> dict:
@@ -796,6 +808,12 @@ async def create_job(
         except ValueError:
             raise HTTPException(status_code=400, detail="params precisa ser um objeto JSON")
 
+    if service == "install-models" and "steps" in parsed:
+        steps = parsed["steps"]
+        valid = {step["id"] for step in _INSTALL_STEPS}
+        if not isinstance(steps, list) or not steps or any(not isinstance(step, str) or step not in valid for step in steps):
+            raise HTTPException(status_code=400, detail="Escolha ao menos um modelo válido")
+
     upload_path: Optional[Path] = None
     if file is not None and file.filename:
         if spec["needsFile"] is False:
@@ -816,7 +834,8 @@ async def create_job(
         )
         file_hash = hash or hashlib.sha256(canonical.encode()).hexdigest()
 
-    key = result_key(file_hash, service, model, parsed)
+    # Installation must be retryable, even when a prior report recorded failures.
+    key = uuid.uuid4().hex if service == "install-models" else result_key(file_hash, service, model, parsed)
 
     # Reuso: mesmo áudio (ou mesma URL) + serviço + modelo + params → resposta imediata.
     cached = result_dir(key)
@@ -915,6 +934,8 @@ def job_file(job_id: str, name: str, authorization: str = Header(default="")) ->
     return FileResponse(path, filename=name)
 PYEOF
 
+cp "$SCRIPT_DIR/server-setup.html" "$DEST/app/setup.html"
+
 # ---------------------------------------------------------------------------
 cat > "$DEST/requirements.txt" <<'EOF'
 fastapi>=0.110
@@ -1001,6 +1022,7 @@ Subir (com Ollama): docker compose --profile image up -d --build
 Parar:              docker compose --profile image down
 GPU NVIDIA:         docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build
 Docs:               http://localhost:8000/docs
+Configuração:       http://localhost:8000/
 Token:              $TOKEN
 
 No editor: aba Plugins → "servidores" → adicionar http://localhost:8000
@@ -1026,8 +1048,13 @@ if [[ "$BUILD" == "1" ]]; then
   fi
   echo
   echo "✓ Servidor no ar: http://localhost:8000  (token: $TOKEN)"
+  echo "  Abra http://localhost:8000/ para escolher os modelos."
   echo "  No editor: aba Plugins → 'servidores' → adicionar http://localhost:8000 (token: $TOKEN)"
   echo "  Docs/OpenAPI: http://localhost:8000/docs"
+  if [[ "$OPEN_BROWSER" == "1" && -t 1 && ( -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ) ]] && command -v xdg-open >/dev/null; then
+    echo "  Abrindo a página de configuração no navegador…"
+    xdg-open "http://localhost:8000/" >/dev/null 2>&1 &
+  fi
 else
   if [[ "$GPU" == "1" ]]; then
     echo "Para subir: cd $DEST && docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build"

@@ -22,6 +22,7 @@ test('cadastro testa antes de salvar e seleciona o servidor novo', async ({ page
 	await dialog.getByRole('button', { name: 'Adicionar e testar' }).click()
 	await expect(dialog.getByText(/Cadastrado!/)).toBeVisible()
 	await dialog.getByRole('button', { name: 'Concluir' }).click()
+	await expect(dialog).toHaveCount(0)
 	await expect(select.locator('option:checked')).toHaveText('Servidor local')
 	const registry = await page.evaluate(() =>
 		JSON.parse(localStorage.getItem('ki-karro-oke:servers')!),

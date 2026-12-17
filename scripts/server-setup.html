@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Configurar servidor · Ki-Karro-Okê</title>
+	<style>
+		:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #18181b; color: #f4f4f5; }
+		body { margin: 0; }
+		main { max-width: 760px; margin: auto; padding: 2rem 1rem 4rem; }
+		h1 { font-size: 1.8rem; } p { line-height: 1.5; }
+		.box, label.module { display: block; background: #27272a; border: 1px solid #52525b; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+		.muted { color: #d4d4d8; } .hint { color: #a1a1aa; font-size: .9rem; }
+		label.module { cursor: pointer; } label.module strong { margin-left: .4rem; }
+		label.module span { display: block; margin: .4rem 0 0 1.6rem; }
+		input[type=password] { display: block; box-sizing: border-box; width: 100%; margin-top: .5rem; padding: .7rem; color: white; background: #18181b; border: 1px solid #71717a; border-radius: .3rem; }
+		button { cursor: pointer; background: #e4e4e7; border: 0; border-radius: .3rem; padding: .7rem 1rem; font-weight: bold; color: #18181b; }
+		button:disabled { opacity: .5; cursor: default; } progress { width: 100%; } .error { color: #fca5a5; } .success { color: #86efac; }
+	</style>
+</head>
+<body>
+<main>
+	<label for="language">Idioma / Language</label>
+	<select id="language"><option value="pt">Português</option><option value="en">English</option></select>
+	<h1 data-en="Set up your server">Configure seu servidor</h1>
+	<p class="muted" data-en="The server is optional. Choose which AI models to download now. You can return to this page to download others later.">O servidor é opcional. Escolha quais modelos de inteligência artificial quer baixar agora. Você pode voltar a esta página para baixar outros depois.</p>
+	<div class="box">
+		<strong data-en="Before you begin">Antes de começar</strong>
+		<p class="hint" data-en="The server image already includes the service software; this page only selects models. Searching and downloading songs is included and requires internet. Other models may also download on first use.">A imagem do servidor já inclui os programas dos serviços; esta página escolhe apenas os modelos. Buscar e baixar músicas já está incluído e precisa de internet. Outros modelos também podem ser baixados no primeiro uso de cada serviço.</p>
+		<p class="hint" data-en="Sizes are approximate and this may take time. Docker may expose this server on the network: use a trusted network, do not publish its port to the internet, and do not share your token.">Os tamanhos são aproximados e o processo pode demorar. O Docker pode expor este servidor na rede: use uma rede confiável, não publique a porta na internet e não compartilhe seu token.</p>
+	</div>
+	<label for="token"><strong data-en="Server token">Token do servidor</strong></label>
+	<input id="token" type="password" autocomplete="off" placeholder="Cole o token mostrado pelo instalador">
+	<p class="hint" data-en="Find KIKARRO_TOKEN= in ki-karro-oke-server/.env, inside the folder used for installation. This page does not save the token.">Ele está na linha KIKARRO_TOKEN= do arquivo ki-karro-oke-server/.env, na pasta usada para instalar. O token não é salvo por esta página.</p>
+	<h2 data-en="Choose models">Escolha os modelos</h2>
+	<form id="setup">
+		<label class="module"><input type="checkbox" value="separate"><strong data-en="Separate vocals and instrumental">Separar voz e instrumental</strong><span class="hint" data-en="MDX-Net model · approximately 66 MB.">Modelo MDX-Net · aproximadamente 66 MB.</span></label>
+		<label class="module"><input type="checkbox" value="align"><strong data-en="Sync lyrics to audio">Sincronizar letra com áudio</strong><span class="hint" data-en="Whisper base · approximately 140 MB.">Whisper base · aproximadamente 140 MB.</span></label>
+		<label class="module"><input type="checkbox" value="transcribe"><strong data-en="Transcribe audio">Transcrever áudio</strong><span class="hint" data-en="Whisper small · approximately 500 MB.">Whisper small · aproximadamente 500 MB.</span></label>
+		<label class="module"><input type="checkbox" value="cover"><strong data-en="Generate covers">Gerar capas</strong><span class="hint" data-en="DreamShaper 8 · several GB; may be slow without a GPU.">DreamShaper 8 · vários GB; pode ser lento sem GPU.</span></label>
+		<label class="module"><input type="checkbox" value="cover-prompt"><strong data-en="Suggest cover prompts">Sugerir prompt de capa</strong><span class="hint" data-en="Ollama Qwen 2.5 3B · approximately 2 GB; requires Ollama to be running.">Ollama Qwen 2.5 3B · aproximadamente 2 GB; exige o serviço Ollama ativo.</span></label>
+		<button id="install" type="submit" data-en="Download selected models">Baixar modelos selecionados</button>
+	</form>
+	<section id="progress-section" class="box" hidden aria-live="polite">
+		<strong id="status"></strong>
+		<progress id="progress" max="1"></progress>
+		<p id="note" class="hint"></p>
+		<ul id="report"></ul>
+	</section>
+	<p id="error" class="error" role="alert"></p>
+	<p class="hint" data-en="Then register the server in Ki-Karro-Okê using http://localhost:8000 and the same token. Installing models does not register the server automatically.">Depois, no Ki-Karro-Okê, cadastre o servidor com o endereço http://localhost:8000 e o mesmo token. A instalação de modelos não cadastra o servidor automaticamente.</p>
+</main>
+<script>
+	const form = document.querySelector('#setup')
+	const language = document.querySelector('#language')
+	const translated = [...document.querySelectorAll('[data-en]')].map(node => [node, node.textContent, node.dataset.en])
+	const t = (pt, en) => language.value === 'en' ? en : pt
+	language.addEventListener('change', () => {
+		document.documentElement.lang = language.value === 'en' ? 'en' : 'pt-BR'
+		for (const [node, pt, en] of translated) node.textContent = t(pt, en)
+		document.querySelector('#token').placeholder = t('Cole o token mostrado pelo instalador', 'Paste the token shown by the installer')
+	})
+	const button = document.querySelector('#install')
+	const section = document.querySelector('#progress-section')
+	const status = document.querySelector('#status')
+	const progress = document.querySelector('#progress')
+	const note = document.querySelector('#note')
+	const report = document.querySelector('#report')
+	const error = document.querySelector('#error')
+	const names = { separate: ['Separação vocal', 'Vocal separation'], align: ['Sincronização', 'Alignment'], transcribe: ['Transcrição', 'Transcription'], cover: ['Capa', 'Cover'], 'cover-prompt': ['Sugestão de prompt', 'Prompt suggestion'] }
+	let timer
+	async function request(path, token, options = {}) {
+		const response = await fetch(path, { ...options, headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+		if (!response.ok) {
+			let detail = `HTTP ${response.status}`
+			try { detail = (await response.json()).detail || detail } catch {}
+			throw new Error(detail)
+		}
+		return response.json()
+	}
+	async function monitor(id, token) {
+		try {
+			const job = await request(`/jobs/${encodeURIComponent(id)}`, token)
+			status.textContent = job.state === 'queued' ? t('Aguardando na fila…', 'Waiting in queue…') : t('Baixando modelos…', 'Downloading models…')
+			if (typeof job.progress === 'number') progress.value = job.progress
+			else progress.removeAttribute('value')
+			note.textContent = job.note || ''
+			if (job.state === 'done') {
+				const result = await request(`/jobs/${encodeURIComponent(id)}/files/install.json`, token)
+				const steps = Array.isArray(result.steps) ? result.steps : []
+				if (!steps.length) throw new Error(t('Relatório de instalação vazio.', 'Empty installation report.'))
+				status.textContent = steps.every(step => step.ok) ? t('Modelos preparados.', 'Models prepared.') : t('Alguns modelos não foram preparados.', 'Some models could not be prepared.')
+				for (const step of steps) {
+					const item = document.createElement('li')
+					item.className = step.ok ? 'success' : 'error'
+					const name = names[step.id] ? t(...names[step.id]) : step.id
+					item.textContent = `${name}: ${step.ok ? t('concluído', 'completed') : `${t('falhou', 'failed')} — ${step.error || t('erro desconhecido', 'unknown error')}`}`
+					report.append(item)
+				}
+				button.disabled = false
+				return
+			}
+			if (job.state === 'error' || job.state === 'cancelled') throw new Error(job.error || t('Tarefa cancelada.', 'Job cancelled.'))
+			timer = setTimeout(() => monitor(id, token), 2000)
+		} catch (e) {
+			status.textContent = t('Não foi possível acompanhar a instalação.', 'Could not monitor the installation.')
+			error.textContent = `${e.message} ${t('A tarefa pode continuar no servidor; consulte as tarefas no editor.', 'The job may still be running; check jobs in the editor.')}`
+			button.disabled = false
+		}
+	}
+	form.addEventListener('submit', async event => {
+		event.preventDefault()
+		clearTimeout(timer)
+		error.textContent = ''
+		const token = document.querySelector('#token').value.trim()
+		const steps = [...form.querySelectorAll('input:checked')].map(input => input.value)
+		if (!token) { error.textContent = t('Cole o token do servidor.', 'Paste the server token.'); return }
+		if (!steps.length) { error.textContent = t('Escolha pelo menos um modelo.', 'Select at least one model.'); return }
+		button.disabled = true
+		section.hidden = false
+		report.replaceChildren()
+		progress.removeAttribute('value')
+		status.textContent = t('Enviando solicitação…', 'Submitting request…')
+		note.textContent = ''
+		try {
+			const data = new FormData()
+			data.set('service', 'install-models')
+			data.set('params', JSON.stringify({ steps }))
+			const job = await request('/jobs', token, { method: 'POST', body: data })
+			await monitor(job.jobId, token)
+		} catch (e) {
+			status.textContent = t('Não foi possível iniciar.', 'Could not start.')
+			error.textContent = e.message
+			button.disabled = false
+		}
+	})
+</script>
+</body>
+</html>

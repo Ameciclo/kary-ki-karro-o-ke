@@ -53,6 +53,14 @@ bash scripts/install-ki-karro-oke-server.sh
   `ki-karro-oke-server/.env`).
 - Ao final ele imprime o **token** — guarde-o.
 - Para regenerar mais tarde (novos serviços), rode o mesmo comando de novo.
+- Abra **http://localhost:8000/**, cole o token e escolha os modelos que deseja
+  baixar. A página mostra o andamento e o resultado de cada modelo; você pode
+  voltar depois para preparar outros. Ela não cadastra o servidor no editor.
+- A imagem Docker ainda inclui os programas de todos os serviços: a seleção nessa
+  página controla o download antecipado dos **modelos**, não o tamanho inicial
+  da imagem. Alguns modelos também são baixados automaticamente no primeiro uso.
+- O Docker publica a porta 8000 na rede por padrão. Use uma rede confiável, não
+  exponha a porta à internet e mantenha o token em segredo.
 
 **GPU NVIDIA (opcional):** acelera bastante a geração de capas. Exige drivers
 NVIDIA + [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html):
