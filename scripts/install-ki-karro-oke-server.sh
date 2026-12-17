@@ -224,7 +224,7 @@ def run_align(input_path: Path, model: str, params: dict, out: Path, progress: P
 
     progress(0.10, "carregando modelo whisper base (1ª vez baixa ~140 MB)")
     if model not in _align_model_cache:
-        _align_model_cache[model] = stable_whisper.load_model(model)
+        _align_model_cache[model] = stable_whisper.load_model(model, download_root=str(MODELS / "whisper"))
     st_model = _align_model_cache[model]
 
     progress(0.4, "alinhando letra ao áudio")
@@ -547,7 +547,7 @@ def _install_separate() -> None:
 
 def _install_align() -> None:
     import stable_whisper
-    stable_whisper.load_model("base")
+    stable_whisper.load_model("base", download_root=str(MODELS / "whisper"))
 
 
 def _install_transcribe() -> None:
@@ -604,6 +604,15 @@ def run_install_models(input_path: Optional[Path], model: str, params: dict, out
             update(step["id"], "cancelled", None, None)
             report.append({"id": step["id"], "ok": False, "error": None, "state": "cancelled"})
             continue
+        if model_available(step["id"]) is True:
+            update(step["id"], "done", None, None)
+            report.append({"id": step["id"], "ok": True, "error": None, "state": "done", "alreadyInstalled": True})
+            accumulated += step["weight"]
+            continue
+        if cancelled():
+            update(step["id"], "cancelled", None, None)
+            report.append({"id": step["id"], "ok": False, "error": None, "state": "cancelled"})
+            continue
         progress(min(0.98, accumulated / total_weight), f"baixando {step['label']}")
         state, error = "done", None
         try:
@@ -611,6 +620,8 @@ def run_install_models(input_path: Optional[Path], model: str, params: dict, out
                 step["run"](lambda fraction, note: update(step["id"], "running", note, fraction), cancelled)
             else:
                 step["run"]()
+            if model_available(step["id"]) is False:
+                raise RuntimeError("Os arquivos completos do modelo não foram encontrados após a instalação.")
         except JobCancelled:
             state = "cancelled"
         except Exception as exc:  # noqa: BLE001 — relatório continua com os demais
@@ -638,6 +649,76 @@ register_service("install-models", "Instalar/baixar modelos com antecedência", 
 _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
 _queue: "queue.Queue[str]" = queue.Queue()
+
+def _snapshot_has(repo: Path, files: list[str]) -> bool:
+    """Only complete Hugging Face snapshots count, never partial blobs."""
+    snapshots = repo / "snapshots"
+    if not snapshots.is_dir() or snapshots.is_symlink():
+        return False
+    for snapshot in snapshots.iterdir():
+        if snapshot.is_dir() and all((snapshot / filename).is_file() and (snapshot / filename).stat().st_size > 0 for filename in files):
+            return True
+    return False
+
+
+def model_available(model_id: str) -> Optional[bool]:
+    try:
+        if model_id == "separate":
+            path = MODELS / "uvr" / "UVR-MDX-NET-Inst_HQ_5.onnx"
+            return path.is_file() and path.stat().st_size >= 50_000_000
+        if model_id == "align":
+            path = MODELS / "whisper" / "base.pt"
+            return path.is_file() and path.stat().st_size >= 100_000_000
+        if model_id == "transcribe":
+            return _snapshot_has(MODELS / "hf" / "models--Systran--faster-whisper-small",
+                                 ["model.bin", "config.json", "tokenizer.json"])
+        if model_id == "cover":
+            return _snapshot_has(MODELS / "huggingface" / "models--Lykon--dreamshaper-8",
+                                 ["model_index.json", "unet/diffusion_pytorch_model.safetensors",
+                                  "vae/diffusion_pytorch_model.safetensors", "text_encoder/model.safetensors"])
+        if model_id == "cover-prompt":
+            url = os.environ.get("KIKARRO_OLLAMA_URL", "http://ollama:11434").rstrip("/")
+            with urllib.request.urlopen(url + "/api/tags", timeout=3) as response:
+                models = json.load(response).get("models", [])
+            return any(item.get("name") == "qwen2.5:3b" for item in models if isinstance(item, dict))
+    except (OSError, ValueError, KeyError, urllib.error.URLError):
+        return None
+    return None
+
+
+def managed_model_path(model_id: str) -> Optional[Path]:
+    return {
+        "separate": MODELS / "uvr" / "UVR-MDX-NET-Inst_HQ_5.onnx",
+        "align": MODELS / "whisper" / "base.pt",
+        "transcribe": MODELS / "hf" / "models--Systran--faster-whisper-small",
+        "cover": MODELS / "huggingface" / "models--Lykon--dreamshaper-8",
+    }.get(model_id)
+
+
+def remove_model_files(model_id: str) -> None:
+    """Remove only explicitly named model assets, never whole shared volumes."""
+    if model_id == "cover-prompt":
+        url = os.environ.get("KIKARRO_OLLAMA_URL", "http://ollama:11434").rstrip("/")
+        request = urllib.request.Request(url + "/api/delete", method="DELETE",
+            data=json.dumps({"model": "qwen2.5:3b"}).encode(), headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=30):
+            pass
+        return
+    path = managed_model_path(model_id)
+    if path is None:
+        raise RuntimeError("Modelo desconhecido.")
+    if path.is_symlink():
+        raise RuntimeError("Caminho do modelo é um link simbólico; remoção recusada.")
+    if not path.resolve().is_relative_to(MODELS.resolve()):
+        raise RuntimeError("Caminho fora do diretório de modelos; remoção recusada.")
+    if path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+    if model_id == "align":
+        _align_model_cache.pop("base", None)
+    if model_id == "transcribe":
+        _transcribe_model_cache.pop("small", None)
 
 
 def public_job(job: dict) -> dict:
@@ -758,6 +839,48 @@ def setup_page() -> HTMLResponse:
 @app.get("/favicon-ameciclo.svg")
 def favicon() -> FileResponse:
     return FileResponse(Path(__file__).parent / "favicon-ameciclo.svg", media_type="image/svg+xml")
+
+@app.get("/models")
+def models_status(authorization: str = Header(default="")) -> dict:
+    require_token(authorization)
+    available = {step["id"]: model_available(step["id"]) for step in _INSTALL_STEPS}
+    with _jobs_lock:
+        jobs = sorted(_jobs.values(), key=lambda job: job["createdAt"], reverse=True)
+        items = []
+        for step in _INSTALL_STEPS:
+            step_id = step["id"]
+            matches = [(job, item) for job in jobs for item in job.get("steps", []) if item["id"] == step_id]
+            active = next(((job, item) for job, item in matches if job["state"] in ("queued", "running") and item["state"] in ("queued", "running")), None)
+            last = active or (matches[0] if matches else None)
+            job, item = last if last else (None, None)
+            items.append({
+                "id": step_id, "installed": available[step_id],
+                "filesPresent": managed_model_path(step_id).exists() if managed_model_path(step_id) is not None else available[step_id],
+                "state": item["state"] if item else None,
+                "progress": item.get("progress") if item else None,
+                "error": item.get("error") if item else None,
+                "note": item.get("note") if item else None,
+                "jobId": job["id"] if active else None,
+                "cancelRequested": bool(job.get("cancelRequested")) if active else False,
+            })
+    return {"models": items}
+
+
+@app.delete("/models/{model_id}")
+def remove_model(model_id: str, authorization: str = Header(default="")) -> dict:
+    require_token(authorization)
+    if model_id not in {step["id"] for step in _INSTALL_STEPS}:
+        raise HTTPException(status_code=404, detail="Modelo desconhecido")
+    # Serializes deletion with job creation and worker startup. Do not remove
+    # any model while another operation may be reading or downloading it.
+    with _jobs_lock:
+        if any(job["state"] in ("queued", "running") for job in _jobs.values()):
+            raise HTTPException(status_code=409, detail="Aguarde ou cancele as tarefas antes de remover um modelo.")
+        try:
+            remove_model_files(model_id)
+        except (OSError, RuntimeError, urllib.error.URLError) as exc:
+            raise HTTPException(status_code=503, detail=f"Não foi possível remover o modelo: {exc}")
+    return {"ok": True}
 
 
 @app.get("/search")
@@ -926,7 +1049,16 @@ async def create_job(
             if service == "install-models" and ("steps" not in parsed or step["id"] in parsed["steps"])
         ],
     }
+    if service == "install-models" and len(job["steps"]) == 1 and model_available(job["steps"][0]["id"]) is True:
+        raise HTTPException(status_code=409, detail="Este modelo já está instalado.")
     with _jobs_lock:
+        if service == "install-models":
+            requested = {item["id"] for item in job["steps"]}
+            for existing in _jobs.values():
+                if existing["state"] in ("queued", "running") and existing["service"] == "install-models":
+                    pending = {item["id"] for item in existing.get("steps", []) if item["state"] in ("queued", "running")}
+                    if requested & pending:
+                        raise HTTPException(status_code=409, detail="Este modelo já está na fila ou sendo instalado.")
         _jobs[job["id"]] = job
     _queue.put(job["id"])
     return {"jobId": job["id"], "reused": False}

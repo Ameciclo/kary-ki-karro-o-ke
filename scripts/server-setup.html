@@ -18,15 +18,14 @@
 		h1 { font-size: 1.8rem; } p { line-height: 1.5; }
 		.box, label.module { display: block; background: #27272a; border: 1px solid #52525b; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
 		.muted { color: #d4d4d8; } .hint { color: #a1a1aa; font-size: .9rem; }
-		label.module { cursor: pointer; } label.module strong { margin-left: .4rem; }
-		label.module span { display: block; margin: .4rem 0 0 1.6rem; }
+		.module { display: block; background: #27272a; border: 1px solid #52525b; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+		.module p { margin: .4rem 0; } .actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; }
 		input[type=password] { display: block; box-sizing: border-box; width: 100%; margin-top: .5rem; padding: .7rem; color: white; background: #18181b; border: 1px solid #71717a; border-radius: .3rem; }
 		button { cursor: pointer; background: #e4e4e7; border: 0; border-radius: .3rem; padding: .7rem 1rem; font-weight: bold; color: #18181b; }
 		button:disabled { opacity: .5; cursor: default; } progress { width: 100%; accent-color: #38bdf8; } .error { color: #fca5a5; } .success { color: #86efac; }
 		.waiting-bar { height: .5rem; background: #52525b; border-radius: 1rem; }
-		#report { padding: 0; list-style: none; } #report li { margin: .8rem 0; }
-		#report progress, #report .waiting-bar { display: block; margin-top: .4rem; }
-		code { overflow-wrap: anywhere; } #cancel { background: #7f1d1d; color: white; }
+		.module progress, .module .waiting-bar { display: block; margin-top: .4rem; }
+		code { overflow-wrap: anywhere; } .danger { background: #7f1d1d; color: white; }
 	</style>
 </head>
 <body>
@@ -51,49 +50,42 @@
 		<p class="hint" data-en="Copy only the value after = into the token field. Do not share it. The page cannot read the file automatically.">Copie somente o valor depois de = para o campo de token. Não compartilhe essa senha. A página não lê o arquivo automaticamente.</p>
 		<p id="copy-status" class="hint" role="status"></p>
 	</details>
-	<h2 data-en="Choose models">Escolha os modelos</h2>
-	<form id="setup">
-		<label class="module"><input type="checkbox" value="separate"><strong data-en="Separate vocals and instrumental">Separar voz e instrumental</strong><span class="hint" data-en="MDX-Net model · approximately 66 MB.">Modelo MDX-Net · aproximadamente 66 MB.</span></label>
-		<label class="module"><input type="checkbox" value="align"><strong data-en="Sync lyrics to audio">Sincronizar letra com áudio</strong><span class="hint" data-en="Whisper base · approximately 140 MB.">Whisper base · aproximadamente 140 MB.</span></label>
-		<label class="module"><input type="checkbox" value="transcribe"><strong data-en="Transcribe audio">Transcrever áudio</strong><span class="hint" data-en="Whisper small · approximately 500 MB.">Whisper small · aproximadamente 500 MB.</span></label>
-		<label class="module"><input type="checkbox" value="cover"><strong data-en="Generate covers">Gerar capas</strong><span class="hint" data-en="DreamShaper 8 · several GB; may be slow without a GPU.">DreamShaper 8 · vários GB; pode ser lento sem GPU.</span></label>
-		<label class="module"><input type="checkbox" value="cover-prompt"><strong data-en="Suggest cover prompts">Sugerir prompt de capa</strong><span class="hint" data-en="Ollama Qwen 2.5 3B · approximately 2 GB; requires Ollama to be running.">Ollama Qwen 2.5 3B · aproximadamente 2 GB; exige o serviço Ollama ativo.</span></label>
-		<button id="install" type="submit" data-en="Download selected models">Baixar modelos selecionados</button>
-	</form>
-	<section id="progress-section" class="box" hidden aria-live="polite">
-		<strong id="status"></strong>
-		<p id="note" class="hint"></p>
-		<ul id="report"></ul>
-		<p class="hint" data-en="Cancellation prevents later models from starting. The current library may need to finish; Ollama may continue its download independently. Completed models are kept.">O cancelamento impede o início dos próximos modelos. A biblioteca atual pode precisar terminar; o Ollama pode continuar seu download de forma independente. Modelos concluídos são preservados.</p>
-		<button id="cancel" type="button" hidden data-en="Cancel installation">Cancelar instalação</button>
-		<button id="retry" type="button" hidden data-en="Select failed models">Selecionar modelos que falharam</button>
-	</section>
+	<h2 data-en="Manage models">Gerenciar modelos</h2>
+	<p class="hint" data-en="Connect with your token to see installed models. You can queue another while one is installing.">Conecte com o token para ver os modelos instalados. Você pode adicionar outro à fila durante uma instalação.</p>
+	<button id="connect" type="button" data-en="Connect / refresh">Conectar / atualizar</button>
+	<p id="status" class="hint" role="status"></p>
+	<div id="models" aria-live="polite"></div>
+	<p class="hint" data-en="Cancellation prevents queued work from starting. Some libraries must finish the current step; Ollama may continue independently. Removing a model does not delete your projects.">Cancelar impede o início do modelo na fila. Algumas bibliotecas precisam terminar a etapa atual; o Ollama pode continuar de forma independente. Remover um modelo não apaga seus projetos.</p>
 	<p id="error" class="error" role="alert"></p>
 	<p class="hint" data-en="Then register the server in Ki-Karro-Okê using http://localhost:8000 and the same token. Installing models does not register the server automatically.">Depois, no Ki-Karro-Okê, cadastre o servidor com o endereço http://localhost:8000 e o mesmo token. A instalação de modelos não cadastra o servidor automaticamente.</p>
 </main>
 <script>
-	const form = document.querySelector('#setup')
-	if (startupToken !== null) document.querySelector('#token').value = startupToken
+	const tokenInput = document.querySelector('#token')
+	if (startupToken !== null) tokenInput.value = startupToken
 	const language = document.querySelector('#language')
 	const translated = [...document.querySelectorAll('[data-en]')].map(node => [node, node.textContent, node.dataset.en])
 	const t = (pt, en) => language.value === 'en' ? en : pt
+	let currentModels = []
+	let timer = null
+	let connectedToken = ''
+	let refreshVersion = 0
+	const busy = new Set()
+	const catalog = {
+		separate: ['Separar voz e instrumental', 'Separate vocals and instrumental', 'MDX-Net · ~66 MB'],
+		align: ['Sincronizar letra com áudio', 'Sync lyrics to audio', 'Whisper base · ~140 MB'],
+		transcribe: ['Transcrever áudio', 'Transcribe audio', 'Whisper small · ~500 MB'],
+		cover: ['Gerar capas', 'Generate covers', 'DreamShaper 8 · vários GB / several GB'],
+		'cover-prompt': ['Sugerir prompt de capa', 'Suggest cover prompts', 'Ollama Qwen 2.5 3B · ~2 GB'],
+	}
+	const status = document.querySelector('#status')
+	const error = document.querySelector('#error')
+	const models = document.querySelector('#models')
 	language.addEventListener('change', () => {
 		document.documentElement.lang = language.value === 'en' ? 'en' : 'pt-BR'
 		for (const [node, pt, en] of translated) node.textContent = t(pt, en)
-		document.querySelector('#token').placeholder = t('Cole o token mostrado pelo instalador', 'Paste the token shown by the installer')
+		tokenInput.placeholder = t('Cole o token mostrado pelo instalador', 'Paste the token shown by the installer')
+		renderModels()
 	})
-	const button = document.querySelector('#install')
-	const cancelButton = document.querySelector('#cancel')
-	const retryButton = document.querySelector('#retry')
-	const section = document.querySelector('#progress-section')
-	const status = document.querySelector('#status')
-	const note = document.querySelector('#note')
-	const report = document.querySelector('#report')
-	const error = document.querySelector('#error')
-	const names = { separate: ['Separação vocal', 'Vocal separation'], align: ['Sincronização', 'Alignment'], transcribe: ['Transcrição', 'Transcription'], cover: ['Capa', 'Cover'], 'cover-prompt': ['Sugestão de prompt', 'Prompt suggestion'] }
-	let timer
-	let activeJob = null
-	let lastSteps = []
 	document.querySelector('#copy-command').addEventListener('click', async () => {
 		const message = document.querySelector('#copy-status')
 		try {
@@ -103,62 +95,8 @@
 			message.textContent = t('Não foi possível copiar; selecione o comando acima.', 'Could not copy; select the command above.')
 		}
 	})
-	function renderSteps(steps) {
-		lastSteps = steps
-		report.replaceChildren()
-		const labels = {
-			queued: t('Aguardando', 'Waiting'),
-			running: t('Baixando/preparando', 'Downloading/preparing'),
-			done: t('Concluído', 'Completed'),
-			error: t('Falhou', 'Failed'),
-			cancelled: t('Cancelado', 'Cancelled'),
-		}
-		for (const step of steps) {
-			const item = document.createElement('li')
-			item.className = step.state === 'done' ? 'success' : step.state === 'error' ? 'error' : 'hint'
-			const name = names[step.id] ? t(...names[step.id]) : step.id
-			const line = document.createElement('span')
-			line.textContent = `${name}: ${labels[step.state] || step.state}${step.error ? ` — ${step.error}` : ''}`
-			item.append(line)
-			if (step.state === 'running' && typeof step.progress === 'number') {
-				const bar = document.createElement('progress')
-				bar.max = 1
-				bar.value = step.progress
-				bar.setAttribute('aria-label', `${name}: ${t('progresso da camada atual', 'current layer progress')}`)
-				item.append(bar)
-				const detail = document.createElement('span')
-				detail.className = 'hint'
-				detail.textContent = ` ${t('Camada atual', 'Current layer')}: ${Math.round(step.progress * 100)}%`
-				item.append(detail)
-			} else if (step.state === 'queued' || step.state === 'running') {
-				const bar = document.createElement('div')
-				bar.className = 'waiting-bar'
-				bar.setAttribute('aria-hidden', 'true')
-				item.append(bar)
-			}
-			report.append(item)
-		}
-		const finished = steps.filter(step => ['done', 'error', 'cancelled'].includes(step.state)).length
-		note.textContent = t(`${finished} de ${steps.length} modelos finalizados.`, `${finished} of ${steps.length} models finished.`)
-	}
-	cancelButton.addEventListener('click', async () => {
-		if (!activeJob) return
-		cancelButton.disabled = true
-		try {
-			await request(`/jobs/${encodeURIComponent(activeJob.id)}`, activeJob.token, { method: 'DELETE' })
-			status.textContent = t('Cancelamento solicitado. A etapa atual pode precisar terminar.', 'Cancellation requested. The current step may need to finish.')
-		} catch (e) {
-			error.textContent = `${t('Não foi possível solicitar o cancelamento:', 'Could not request cancellation:')} ${e.message}`
-			cancelButton.disabled = false
-		}
-	})
-	retryButton.addEventListener('click', () => {
-		const failed = new Set(lastSteps.filter(step => step.state === 'error').map(step => step.id))
-		for (const checkbox of form.querySelectorAll('input[type=checkbox]')) checkbox.checked = failed.has(checkbox.value)
-		form.scrollIntoView({ behavior: 'smooth' })
-	})
-	async function request(path, token, options = {}) {
-		const response = await fetch(path, { ...options, headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+	async function request(path, options = {}) {
+		const response = await fetch(path, { ...options, headers: { Authorization: `Bearer ${connectedToken}` }, cache: 'no-store' })
 		if (!response.ok) {
 			let detail = `HTTP ${response.status}`
 			try { detail = (await response.json()).detail || detail } catch {}
@@ -166,65 +104,147 @@
 		}
 		return response.json()
 	}
-	async function monitor(id, token) {
-		try {
-			const job = await request(`/jobs/${encodeURIComponent(id)}`, token)
-			status.textContent = job.cancelRequested ? t('Cancelamento solicitado. A etapa atual pode precisar terminar.', 'Cancellation requested. The current step may need to finish.') : job.state === 'queued' ? t('Aguardando na fila…', 'Waiting in queue…') : t('Baixando modelos…', 'Downloading models…')
-			if (Array.isArray(job.steps) && job.steps.length) renderSteps(job.steps)
-			if (job.state === 'done' || job.state === 'cancelled') {
-				if ((!job.steps || !job.steps.length) && job.state === 'done') {
-				const result = await request(`/jobs/${encodeURIComponent(id)}/files/install.json`, token)
-				const steps = Array.isArray(result.steps) ? result.steps : []
-				if (!steps.length) throw new Error(t('Relatório de instalação vazio.', 'Empty installation report.'))
-					renderSteps(steps.map(step => ({ ...step, state: step.state || (step.ok ? 'done' : 'error') })))
-				}
-				status.textContent = job.state === 'cancelled' ? t('Instalação cancelada.', 'Installation cancelled.') : lastSteps.some(step => step.state === 'error') ? t('Alguns modelos não foram preparados.', 'Some models could not be prepared.') : t('Modelos preparados.', 'Models prepared.')
-				retryButton.hidden = !lastSteps.some(step => step.state === 'error')
-				cancelButton.hidden = true
-				activeJob = null
-				button.disabled = false
-				return
+	function addButton(container, label, action, disabled, danger = false) {
+		const button = document.createElement('button')
+		button.type = 'button'
+		button.textContent = label
+		button.disabled = disabled
+		if (danger) button.className = 'danger'
+		button.addEventListener('click', action)
+		container.append(button)
+	}
+	function renderModels() {
+		models.replaceChildren()
+		const anyActive = currentModels.some(model => !!model.jobId)
+		for (const model of currentModels) {
+			const info = catalog[model.id]
+			if (!info) continue
+			const card = document.createElement('section')
+			card.className = 'module'
+			const title = document.createElement('strong')
+			title.textContent = t(info[0], info[1])
+			card.append(title)
+			const description = document.createElement('p')
+			description.className = 'hint'
+			description.textContent = info[2]
+			card.append(description)
+			const state = document.createElement('p')
+			const active = !!model.jobId
+			if (active) {
+				state.textContent = model.cancelRequested ? t('Cancelamento solicitado; aguarde a etapa atual.', 'Cancellation requested; waiting for the current step.') : model.state === 'queued' ? t('Na fila', 'Queued') : t('Baixando/preparando', 'Downloading/preparing')
+				state.className = 'hint'
+			} else if (model.installed === true) {
+				state.textContent = t('Instalado', 'Installed')
+				state.className = 'success'
+			} else if (model.state === 'error') {
+				state.textContent = `${t('Falhou', 'Failed')}: ${model.error || t('erro desconhecido', 'unknown error')}`
+				state.className = 'error'
+			} else if (model.state === 'cancelled') {
+				state.textContent = t('Cancelado; não instalado.', 'Cancelled; not installed.')
+				state.className = 'hint'
+			} else if (model.installed === null) {
+				state.textContent = t('Estado indisponível; verifique o serviço.', 'Status unavailable; check the service.')
+				state.className = 'hint'
+			} else {
+				state.textContent = model.filesPresent ? t('Não instalado (arquivos incompletos)', 'Not installed (incomplete files)') : t('Não instalado', 'Not installed')
+				state.className = 'hint'
 			}
-			if (job.state === 'error') throw new Error(job.error || t('Tarefa falhou.', 'Job failed.'))
-			timer = setTimeout(() => monitor(id, token), 2000)
-		} catch (e) {
-			status.textContent = t('Não foi possível acompanhar a instalação.', 'Could not monitor the installation.')
-			error.textContent = `${e.message} ${t('A tarefa pode continuar no servidor; consulte as tarefas no editor.', 'The job may still be running; check jobs in the editor.')}`
-			cancelButton.hidden = true
-			activeJob = null
-			button.disabled = false
+			card.append(state)
+			if (active) {
+				if (typeof model.progress === 'number') {
+					const bar = document.createElement('progress')
+					bar.max = 1
+					bar.value = model.progress
+					bar.setAttribute('aria-label', `${t(info[0], info[1])}: ${t('camada atual', 'current layer')}`)
+					card.append(bar)
+					const progressLabel = document.createElement('p')
+					progressLabel.className = 'hint'
+					progressLabel.textContent = `${t('Camada atual', 'Current layer')}: ${Math.round(model.progress * 100)}%`
+					card.append(progressLabel)
+				} else {
+					const bar = document.createElement('div')
+					bar.className = 'waiting-bar'
+					bar.setAttribute('aria-hidden', 'true')
+					card.append(bar)
+				}
+			}
+			const actions = document.createElement('div')
+			actions.className = 'actions'
+			if (active) {
+				addButton(actions, t('Cancelar', 'Cancel'), () => cancelModel(model), busy.has(model.id) || model.cancelRequested, true)
+			} else {
+				if (model.installed !== true) addButton(actions, t('Instalar', 'Install'), () => installModel(model), busy.has(model.id))
+				if (model.installed === true || model.filesPresent === true) addButton(actions, t('Remover', 'Remove'), () => removeModel(model), busy.has(model.id) || anyActive, true)
+			}
+			card.append(actions)
+			models.append(card)
 		}
 	}
-	form.addEventListener('submit', async event => {
-		event.preventDefault()
-		clearTimeout(timer)
-		error.textContent = ''
-		const token = document.querySelector('#token').value.trim()
-		const steps = [...form.querySelectorAll('input:checked')].map(input => input.value)
-		if (!token) { error.textContent = t('Cole o token do servidor.', 'Paste the server token.'); return }
-		if (!steps.length) { error.textContent = t('Escolha pelo menos um modelo.', 'Select at least one model.'); return }
-		button.disabled = true
-		section.hidden = false
-		renderSteps(steps.map(id => ({ id, state: 'queued' })))
-		retryButton.hidden = true
-		cancelButton.hidden = true
-		cancelButton.disabled = false
-		status.textContent = t('Enviando solicitação…', 'Submitting request…')
-		note.textContent = ''
+	async function refreshModels() {
+		if (!connectedToken) return
+		const version = ++refreshVersion
 		try {
+			const data = await request('/models')
+			if (version !== refreshVersion) return
+			currentModels = Array.isArray(data.models) ? data.models : []
+			error.textContent = ''
+			status.textContent = t('Estado atualizado.', 'Status updated.')
+			renderModels()
+		} catch (e) {
+			if (version !== refreshVersion) return
+			status.textContent = t('Não foi possível consultar os modelos.', 'Could not check models.')
+			error.textContent = e.message
+			currentModels = []
+			renderModels()
+		}
+		clearTimeout(timer)
+		timer = setTimeout(refreshModels, 2500)
+	}
+	async function action(model, run) {
+		if (busy.has(model.id)) return
+		busy.add(model.id)
+		renderModels()
+		try { await run(); await refreshModels() }
+		catch (e) { await refreshModels(); error.textContent = e.message }
+		finally { busy.delete(model.id); renderModels() }
+	}
+	function installModel(model) {
+		return action(model, async () => {
 			const data = new FormData()
 			data.set('service', 'install-models')
-			data.set('params', JSON.stringify({ steps }))
-			const job = await request('/jobs', token, { method: 'POST', body: data })
-			activeJob = { id: job.jobId, token }
-			cancelButton.hidden = false
-			await monitor(job.jobId, token)
-		} catch (e) {
-			status.textContent = t('Não foi possível iniciar.', 'Could not start.')
-			error.textContent = e.message
-			button.disabled = false
+			data.set('params', JSON.stringify({ steps: [model.id] }))
+			await request('/jobs', { method: 'POST', body: data })
+		})
+	}
+	function cancelModel(model) {
+		if (!window.confirm(t('Cancelar esta tarefa? Se ela incluir outros modelos, todos serão cancelados.', 'Cancel this job? If it includes other models, all will be cancelled.'))) return
+		return action(model, () => request(`/jobs/${encodeURIComponent(model.jobId)}`, { method: 'DELETE' }))
+	}
+	function removeModel(model) {
+		const name = t(catalog[model.id][0], catalog[model.id][1])
+		if (!window.confirm(t(`Remover ${name}? Os arquivos deste modelo serão apagados; ele poderá ser baixado novamente. Se for compartilhado por outro aplicativo, ele também será afetado.`, `Remove ${name}? Its files will be deleted; it can be downloaded again. Other apps sharing this model may also be affected.`))) return
+		return action(model, () => request(`/models/${encodeURIComponent(model.id)}`, { method: 'DELETE' }))
+	}
+	document.querySelector('#connect').addEventListener('click', () => {
+		const token = tokenInput.value.trim()
+		if (!token) { error.textContent = t('Cole o token do servidor.', 'Paste the server token.'); return }
+		connectedToken = token
+		refreshModels()
+	})
+	tokenInput.addEventListener('input', () => {
+		if (connectedToken && tokenInput.value.trim() !== connectedToken) {
+			connectedToken = ''
+			refreshVersion++
+			clearTimeout(timer)
+			currentModels = []
+			renderModels()
+			status.textContent = t('Token alterado; conecte novamente.', 'Token changed; reconnect.')
 		}
 	})
+	if (startupToken !== null && tokenInput.value.trim()) {
+		connectedToken = tokenInput.value.trim()
+		refreshModels()
+	}
 </script>
 </body>
 </html>

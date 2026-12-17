@@ -81,9 +81,16 @@ bash scripts/install-ki-karro-oke-server.sh
   HTTP, e a página o remove do endereço ao abrir. Outros programas locais ou
   extensões do navegador ainda podem ver o link antes disso.
 - Para regenerar mais tarde (novos serviços), rode o mesmo comando de novo.
-- Abra **http://localhost:8000/**, cole o token e escolha os modelos que deseja
-  baixar. A página mostra o andamento e o resultado de cada modelo; você pode
-  voltar depois para preparar outros. Ela não cadastra o servidor no editor.
+- Abra **http://localhost:8000/** e conecte com o token. A página mostra os
+  modelos detectados e permite instalar, adicionar outros à fila, cancelar ou
+  remover cada um. Ela não cadastra o servidor no editor.
+- Remover pede confirmação e apaga apenas os arquivos conhecidos do modelo;
+  não apaga projetos ou volumes inteiros. Para evitar conflitos, aguarde ou
+  cancele as tarefas antes de remover. O modelo do Ollama pode ser compartilhado
+  por outros aplicativos usando o mesmo servidor Ollama.
+- O modelo de alinhamento passa a usar `/models/whisper` no volume persistente.
+  Caches antigos em outros locais não são migrados nem apagados automaticamente.
+  Modelos podem ser baixados outra vez quando usados após sua remoção.
 - A página permite solicitar o cancelamento. Os próximos modelos não serão
   iniciados, mas algumas bibliotecas precisam terminar a etapa atual; o Ollama
   pode continuar o download independentemente. Modelos concluídos são mantidos.

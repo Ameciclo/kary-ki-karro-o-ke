@@ -42,6 +42,9 @@ class ServerSetupTest(unittest.TestCase):
         cls.env.stop()
         cls.tmp.cleanup()
 
+    def setUp(self):
+        self.server._jobs.clear()
+
     def test_page_public_api_requires_token(self):
         page = self.client.get("/")
         self.assertEqual(page.status_code, 200)
@@ -84,6 +87,7 @@ class ServerSetupTest(unittest.TestCase):
         cached = self.server.result_dir(job["resultKey"])
         cached.mkdir(parents=True)
         (cached / "_meta.json").write_text('{"files": []}')
+        job["state"] = "error"
         second = self.client.post("/jobs", headers=headers, data=data).json()
         self.assertFalse(second["reused"])
         self.assertNotEqual(job["resultKey"], self.server._jobs[second["jobId"]]["resultKey"])
@@ -103,7 +107,7 @@ class ServerSetupTest(unittest.TestCase):
         torch = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False))
         updates = []
         out = Path(self.tmp.name)
-        with patch.object(self.server, "_INSTALL_STEPS", steps), patch.dict(sys.modules, {"torch": torch}):
+        with patch.object(self.server, "_INSTALL_STEPS", steps), patch.object(self.server, "model_available", return_value=None), patch.dict(sys.modules, {"torch": torch}):
             self.server.run_install_models(None, "", {"steps": ["separate", "cover"]}, out, lambda p, n: updates.append(p))
         self.assertEqual(calls, ["separate", "cover"])
         report = json.loads((out / "install.json").read_text())
@@ -141,7 +145,7 @@ class ServerSetupTest(unittest.TestCase):
             {"id": "cover", "label": "cover", "weight": 1, "run": lambda: calls.append("cover")},
         ]
         torch = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False))
-        with patch.object(self.server, "_INSTALL_STEPS", steps), patch.dict(sys.modules, {"torch": torch}):
+        with patch.object(self.server, "_INSTALL_STEPS", steps), patch.object(self.server, "model_available", return_value=None), patch.dict(sys.modules, {"torch": torch}):
             self.server.run_install_models(None, "", {}, Path(self.tmp.name), lambda *_: None,
                 lambda ident, state, *_: states.append((ident, state)), lambda: flag["cancelled"])
         self.assertEqual(calls, ["align"])
@@ -168,6 +172,61 @@ class ServerSetupTest(unittest.TestCase):
         self.assertEqual([s["state"] for s in job["steps"]], ["done", "cancelled"])
         self.assertEqual(job["files"][0]["name"], "install.json")
         self.assertEqual(self.client.get(f"/jobs/{job_id}/files/install.json", headers=headers).status_code, 200)
+
+    def test_model_status_queue_and_duplicate_prevention(self):
+        headers = {"Authorization": "Bearer test-token"}
+        self.assertEqual(self.client.get("/models").status_code, 401)
+        with patch.object(self.server, "model_available", return_value=False):
+            def submit(step):
+                return self.client.post("/jobs", headers=headers, data={
+                    "service": "install-models", "params": json.dumps({"steps": [step]})
+                })
+            first = submit("align")
+            self.assertEqual(first.status_code, 202)
+            self.assertEqual(submit("align").status_code, 409)
+            self.assertEqual(submit("cover").status_code, 202)
+            models = {m["id"]: m for m in self.client.get("/models", headers=headers).json()["models"]}
+            self.assertEqual(models["align"]["state"], "queued")
+            self.assertEqual(models["align"]["jobId"], first.json()["jobId"])
+            self.assertEqual(models["cover"]["state"], "queued")
+            self.assertEqual(self.client.delete("/models/align", headers=headers).status_code, 409)
+
+    def test_installed_detection_and_safe_targeted_removal(self):
+        root = self.server.MODELS
+        path = root / "hf" / "models--Systran--faster-whisper-small"
+        snapshot = path / "snapshots" / "commit"
+        snapshot.mkdir(parents=True, exist_ok=True)
+        (snapshot / "model.bin").write_bytes(b"model")
+        self.assertFalse(self.server.model_available("transcribe"))
+        for name in ("config.json", "tokenizer.json"):
+            (snapshot / name).write_bytes(b"data")
+        self.assertTrue(self.server.model_available("transcribe"))
+        other = root / "hf" / "models--other--keep"
+        other.mkdir(parents=True, exist_ok=True)
+        (other / "important").write_text("preserve")
+        headers = {"Authorization": "Bearer test-token"}
+        self.assertEqual(self.client.delete("/models/transcribe").status_code, 401)
+        self.assertEqual(self.client.delete("/models/transcribe", headers=headers).status_code, 200)
+        self.assertFalse(path.exists())
+        self.assertTrue((other / "important").exists())
+        self.assertEqual(self.client.delete("/models/unknown", headers=headers).status_code, 404)
+
+    def test_refuse_duplicate_installed_and_symlink_removal(self):
+        headers = {"Authorization": "Bearer test-token"}
+        with patch.object(self.server, "model_available", return_value=True):
+            response = self.client.post("/jobs", headers=headers, data={
+                "service": "install-models", "params": json.dumps({"steps": ["align"]})
+            })
+        self.assertEqual(response.status_code, 409)
+        target = Path(self.tmp.name) / "outside"
+        target.mkdir(exist_ok=True)
+        (target / "keep").write_text("preserve")
+        path = self.server.MODELS / "huggingface" / "models--Lykon--dreamshaper-8"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.symlink_to(target, target_is_directory=True)
+        self.assertEqual(self.client.delete("/models/cover", headers=headers).status_code, 503)
+        self.assertTrue((target / "keep").exists())
+        path.unlink()
 
 
 if __name__ == "__main__":
