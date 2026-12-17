@@ -75,6 +75,11 @@ bash scripts/install-ki-karro-oke-server.sh
 - O script reutiliza o token de instalações anteriores (fica em
   `ki-karro-oke-server/.env`).
 - Ao final ele imprime o **token** — guarde-o.
+- O link de acesso rápido exibido no terminal abre a página com o token já
+  preenchido. Ele contém a senha: **não compartilhe o link nem a saída do
+  terminal**. O token fica no fragmento (`#`), que não é enviado na requisição
+  HTTP, e a página o remove do endereço ao abrir. Outros programas locais ou
+  extensões do navegador ainda podem ver o link antes disso.
 - Para regenerar mais tarde (novos serviços), rode o mesmo comando de novo.
 - Abra **http://localhost:8000/**, cole o token e escolha os modelos que deseja
   baixar. A página mostra o andamento e o resultado de cada modelo; você pode

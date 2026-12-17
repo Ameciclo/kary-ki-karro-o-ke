@@ -1,6 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 
+test('link rápido preenche token e remove fragmento sem enviar credenciais', async ({ page }) => {
+	const token = 'teste &=% #á'
+	await page.goto(`/?home#token=${encodeURIComponent(token)}`)
+	await page.setContent(readFileSync('scripts/server-setup.html', 'utf8'))
+	await expect(page.locator('#token')).toHaveValue(token)
+	expect(new URL(page.url()).hash).toBe('')
+	expect(new URL(page.url()).search).toBe('?home')
+	expect(await page.evaluate(() => localStorage.getItem('server-token'))).toBeNull()
+})
+
 test('página do servidor envia seleção e mostra falhas individuais', async ({ page }) => {
 	let selected: string[] = []
 	await page.route('**/jobs', async (route) => {

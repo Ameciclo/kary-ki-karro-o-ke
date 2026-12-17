@@ -4,6 +4,7 @@
 	import { testServer, type ServerTestResult } from '$lib/kary/services/client'
 	import { onMount } from 'svelte'
 	import type { ServiceServer } from '$lib/kary/services/types'
+	import { serverPageUrl } from '$lib/kary/plugins/external-url'
 
 	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
 
@@ -283,6 +284,18 @@
 							<p class="font-medium">{server.name}</p>
 							<p class="text-xs break-all text-zinc-400">{server.url}</p>
 							<div class="mt-2 flex gap-3">
+								{#if serverPageUrl(server.url)}
+									<a
+										href={serverPageUrl(server.url) ?? undefined}
+										target="_blank"
+										rel="noopener noreferrer"
+										class="text-sky-300 hover:underline"
+										title={t(
+											'Nem todo servidor possui uma página.',
+											'Not every server has a web page.',
+										)}>{t('Abrir servidor', 'Open server')} ↗</a
+									>
+								{/if}
 								<button
 									class="text-sky-300 hover:underline"
 									onclick={() => {

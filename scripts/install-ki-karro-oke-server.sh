@@ -1103,14 +1103,19 @@ if [[ "$BUILD" == "1" ]]; then
   else
     (cd "$DEST" && docker compose --profile image up -d --build)
   fi
+  # Percent-encode every token byte so even &, # and non-ASCII characters remain
+  # entirely inside the fragment. Fragments are not sent in HTTP requests.
+  ENCODED_TOKEN="$(printf '%s' "$TOKEN" | od -An -v -tx1 | tr -s '[:space:]' '\n' | sed '/^$/d; s/^/%/' | tr -d '\n')"
+  SETUP_URL="http://localhost:8000/#token=$ENCODED_TOKEN"
   echo
   echo "✓ Servidor no ar: http://localhost:8000  (token: $TOKEN)"
-  echo "  Abra http://localhost:8000/ para escolher os modelos."
+  echo "  Acesso rápido à configuração: $SETUP_URL"
+  echo "  Esse link contém o token: não o compartilhe."
   echo "  No editor: aba Plugins → 'servidores' → adicionar http://localhost:8000 (token: $TOKEN)"
   echo "  Docs/OpenAPI: http://localhost:8000/docs"
   if [[ "$OPEN_BROWSER" == "1" && -t 1 && ( -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ) ]] && command -v xdg-open >/dev/null; then
     echo "  Abrindo a página de configuração no navegador…"
-    xdg-open "http://localhost:8000/" >/dev/null 2>&1 &
+    xdg-open "$SETUP_URL" >/dev/null 2>&1 &
   fi
 else
   if [[ "$GPU" == "1" ]]; then

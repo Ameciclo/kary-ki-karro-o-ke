@@ -5,6 +5,12 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<link rel="icon" href="/favicon-ameciclo.svg" type="image/svg+xml">
 	<title>Configurar servidor · Ki-Karro-Okê</title>
+	<script>
+		// URL fragments never reach the server; remove the token from the visible URL
+		// and history immediately, before accepting any action.
+		const startupToken = new URLSearchParams(location.hash.slice(1)).get('token')
+		if (startupToken !== null) history.replaceState(null, '', location.pathname + location.search)
+	</script>
 	<style>
 		:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #18181b; color: #f4f4f5; }
 		body { margin: 0; }
@@ -67,6 +73,7 @@
 </main>
 <script>
 	const form = document.querySelector('#setup')
+	if (startupToken !== null) document.querySelector('#token').value = startupToken
 	const language = document.querySelector('#language')
 	const translated = [...document.querySelectorAll('[data-en]')].map(node => [node, node.textContent, node.dataset.en])
 	const t = (pt, en) => language.value === 'en' ? en : pt
