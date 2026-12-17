@@ -74,6 +74,28 @@ O instalador informa o endereço `http://localhost:8000` e um **token**. Guarde 
 
 **Segurança:** a configuração Docker atual publica a porta 8000 na rede por padrão. Use uma rede confiável e não exponha a porta à internet. Veja requisitos, recuperação do token e soluções de problemas em [docs/INSTALACAO.md](docs/INSTALACAO.md).
 
+### Usar GPU NVIDIA (opcional)
+
+Por padrão, o servidor é instalado para usar **CPU**. Uma GPU NVIDIA compatível pode acelerar a geração de capas e outros processamentos que ofereçam suporte a ela; o editor manual não precisa de GPU.
+
+1. Verifique se o driver NVIDIA está instalado e se `nvidia-smi` reconhece a placa.
+2. Instale e configure o [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) para que o Docker possa acessar a GPU.
+3. Na pasta do projeto, instale ou atualize o servidor com:
+
+   ```bash
+   bash scripts/install-ki-karro-oke-server.sh --gpu
+   ```
+
+O comando reconstrói os contêineres com suporte NVIDIA e pode baixar arquivos grandes. Ele reutiliza o token e os volumes existentes; não é necessário apagar os modelos. Para manter a configuração de GPU ao regenerar o servidor, use `--gpu` novamente.
+
+Depois de iniciado, confira se o PyTorch dentro do contêiner reconhece a GPU:
+
+```bash
+docker exec ki-karro-oke-server python -c "import torch; print('GPU disponível:', torch.cuda.is_available())"
+```
+
+O resultado `True` confirma o acesso da instalação PyTorch à GPU, mas não garante que todos os plugins a utilizem. Modelos grandes também podem exceder a memória da placa. Veja mais detalhes no [guia de instalação](docs/INSTALACAO.md).
+
 ## Onde ficam meus projetos?
 
 Os projetos e suas mídias ficam no **OPFS**, armazenamento privado do navegador associado ao endereço do site. As preferências e os servidores cadastrados ficam no armazenamento local do navegador.
