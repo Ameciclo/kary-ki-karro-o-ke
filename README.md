@@ -1,268 +1,126 @@
-# kary
+# Ki-Karro-Okê
 
-**kary** is an in-browser karaoke song editor — add music, edit lyrics and
-styling, set timing, and export to a plain video file. It runs entirely in the
-browser, no installation required.[\*](#caveat-in-browser-rendering-is-slow)
+O **Ki-Karro-Okê** é um editor de karaokês e paródias desenvolvido pela Ameciclo a partir do [Kary](https://github.com/calico32/kary). Você pode escrever a letra, marcar a sincronia, escolher o visual e exportar um vídeo. O fluxo manual funciona no navegador, sem servidor de processamento nem uso obrigatório de inteligência artificial.
 
-Try it out at [kary.pages.dev](https://kary.pages.dev). A modern browser with
-good WebAssembly support is recommended for in-browser rendering.
+> O projeto está em desenvolvimento. Alguns recursos estão identificados como **“em breve”**, e a disponibilidade dos plugins depende do navegador, de serviços externos ou do servidor opcional.
 
-> [!IMPORTANT]
->
-> kary is still in early development, so there may be bugs and missing features.
-> Please report any issues you encounter.
+![Tela inicial do Ki-Karro-Okê, com opções de criar e importar projetos](docs/imagens/inicio.png)
 
-![Editor screenshot](docs/screenshot.png)
+## O que já é possível fazer
 
-## Layout algorithm
+### Criar e editar
 
-The editor uses a slot and batch-based layout algorithm to determine when to
-determine lyrics on the screen.
+- Criar um projeto com título e artista; áudio, vídeo e imagem podem ser adicionados agora ou depois.
+- Escrever e revisar letras e paródias, com prévia, configurações de estilo e fundos animados.
+- Marcar a sincronia manualmente por linha ou palavra e ajustá-la na linha do tempo.
+- Gravar voz e, quando permitido pelo navegador e pelo dispositivo, vídeo.
+- Importar e exportar projetos `.kary`, letras e sincronia; exportar o resultado em vídeo.
+- Usar a interface em português ou inglês.
 
-- There are a set number of "slots" on the screen (determined by the "max lines"
-  setting).
-- Each line of lyrics occupies one slot. Lines will be drawn into the slots in
-  order, starting from the top and cycling back to the top after reaching the bottom.
-- Lines are grouped into "batches" of a set number of lines (determined by the
-  "batch size" setting). Lines in the same batch will drawn and cleared together.
-- Each batch is drawn a set number of seconds early ("predraw") and cleared a
-  set number of seconds after the last line in the batch finishes ("postdraw").
-- New batches are drawn into free slots. Previous batches that have finished but
-  haven't been cleared yet will be forced to clear early to draw the new batch
-  if required.
+![Página de novo projeto com busca de música e seleção de servidor](docs/imagens/novo-projeto.png)
 
-## Workflow
+![Editor de letra com prévia de uma paródia de exemplo](docs/imagens/editor.png)
 
-### 1. Create a project
+### Plugins e assistentes
 
-Create a new project with a title and artist name. Then, upload media files:
-audio, video, and/or background images. Files are stored locally in OPFS (Origin
-Private File System) so nothing leaves your browser.
+O painel de plugins indica onde cada ferramenta roda: **no navegador**, em um **servidor de processamento** ou por meio de um **serviço na internet**.
 
-Using separate audio and video files is encouraged. This allows for more flexible
-editing and allows compensating for audio latency on your system.
+| Recurso                                                  | Onde funciona                                                    | Observações                                                         |
+| -------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Importar/exportar letras, detectar BPM e fundos animados | Navegador                                                        | Não precisa do servidor de processamento.                           |
+| Buscar letra no LRCLIB                                   | Internet                                                         | Depende da disponibilidade do serviço.                              |
+| Buscar e baixar música                                   | Internet e, para busca por nome e algumas URLs, servidor         | Use somente fontes autorizadas.                                     |
+| Separar voz, transcrever áudio e alinhar letra           | Servidor opcional                                                | Podem exigir downloads de modelos e bastante espaço ou memória.     |
+| Assistentes de imagem e paródia                          | Ferramentas online opcionais; geração local de capa com servidor | Você escolhe o que compartilhar e quando usar uma ferramenta de IA. |
 
-### 2. Edit lyrics
+As letras podem ser escritas manualmente tanto no editor quanto no assistente de criação. Os assistentes são opcionais; o fluxo pede confirmação antes de substituir letra ou sincronia.
 
-Write lyrics in the built-in editor, which supports commands, highlighting, and
-inline diagnostics.
+![Painel de plugins com categorias e indicação de onde cada ferramenta roda](docs/imagens/plugins.png)
 
-Each line of text entererd becomes a lyric line in the video. Blank lines,
-comments, and commands are not displayed during playback. In general, you can
-write anything in the editor, but the characters `[`, `]`, `\`, and `/` are
-reserved for commands and escaping. You can display these characters by escaping
-them with a backslash (e.g. `\[`, `\\`, `\/`).
+**Ainda planejados:** correção de afinação, cantor automático e geração de vídeo por IA aparecem marcados como “em breve”; não são recursos concluídos.
 
-You can use the following commands interspersed with your lyrics:
+## Começar no seu computador
 
-#### `// comment` — add a comment
+Este passo a passo usa o **Linux** e o [Bun](https://bun.sh/). Consulte o [guia de instalação](docs/INSTALACAO.md) para mais detalhes.
 
-```ini
-// this is a comment
+```bash
+git clone https://github.com/Ameciclo/kary-ki-karro-o-ke.git
+cd kary-ki-karro-o-ke
+bun install
+bun run dev
 ```
 
-Comments are ignored by the parser, but they can be used to add notes to your
-lyrics.
+Abra no navegador o endereço local mostrado no terminal, normalmente `http://localhost:5173`. Para iniciar um projeto, clique em **Novo**, informe título e artista e escolha **Criar e abrir editor** ou o assistente de criação. Adicione mídia agora ou mais tarde.
 
-<!-- TODO: when implemented, add sections here
-#### `[singer]`, `[s]` — change the active singer
+Por padrão, `bun run dev` disponibiliza o editor também em interfaces de rede. **Use apenas redes confiáveis**: o servidor de desenvolvimento não tem senha. Para restringir ao próprio computador:
 
-```ini
-[singer NAME]
-[singer NAME, COLOR]
-[singer NAME, COLOR, OUTLINE_COLOR]
-
-NAME: (string) the singer's name
-COLOR: (hex|color name) text fill color
-OUTLINE_COLOR: (hex|color name|none) text outline color
+```bash
+bun run dev:local
 ```
 
-Changes the active singer to `NAME`, and changes the text colors to `COLOR` and
-`OUTLINE_COLOR`. If you don't specify a color, one is chosen for you based on
-the singer's name.
+Em outro computador, os dados são armazenados no navegador desse computador. Acesso por HTTP em endereço de rede pode impedir armazenamento e gravação por não ser considerado um contexto seguro.
 
-Specifying colors will associate them with the singer's name. Switching to the same
-singer again will use the remembered colors unless overridden.
+## Servidor de processamento opcional
 
-```ini
-[singer 1, blue] // switches to singer 1, sets the text color to blue
-Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+O servidor acrescenta recursos como separação vocal, transcrição, alinhamento e geração local de capa. Ele não é necessário para criar ou editar manualmente um projeto.
 
-[singer 2, red] // switches to singer 2, sets the text color to red
-Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+Na página **Como instalar o servidor?** do aplicativo há um passo a passo para Linux. Com Docker e Docker Compose já instalados, o instalador é executado na pasta do código:
 
-[singer 1] // switches back to singer 1, automatically sets the text color back to blue
-Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+```bash
+bash scripts/install-ki-karro-oke-server.sh
 ```
 
-#### `[color]`, `[c]` — change the text color
+O instalador informa o endereço `http://localhost:8000` e um **token**. Guarde o token em segredo e use-o para cadastrar o servidor no editor. A página do próprio servidor permite escolher modelos para download antecipado; a imagem Docker ainda inclui os programas de todos os serviços. Os modelos também podem ser baixados no primeiro uso, e a instalação pode exigir vários gigabytes.
 
-```ini
-[color COLOR]
-[color COLOR, OUTLINE_COLOR]
+**Segurança:** a configuração Docker atual publica a porta 8000 na rede por padrão. Use uma rede confiável e não exponha a porta à internet. Veja requisitos, recuperação do token e soluções de problemas em [docs/INSTALACAO.md](docs/INSTALACAO.md).
 
-COLOR: (hex|color name) text fill color
-OUTLINE_COLOR: (hex|color name|none) text outline color
+### Usar GPU NVIDIA (opcional)
+
+Por padrão, o servidor é instalado para usar **CPU**. Uma GPU NVIDIA compatível pode acelerar a geração de capas e outros processamentos que ofereçam suporte a ela; o editor manual não precisa de GPU.
+
+1. Verifique se o driver NVIDIA está instalado e se `nvidia-smi` reconhece a placa.
+2. Instale e configure o [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) para que o Docker possa acessar a GPU.
+3. Na pasta do projeto, instale ou atualize o servidor com:
+
+   ```bash
+   bash scripts/install-ki-karro-oke-server.sh --gpu
+   ```
+
+O comando reconstrói os contêineres com suporte NVIDIA e pode baixar arquivos grandes. Ele reutiliza o token e os volumes existentes; não é necessário apagar os modelos. Para manter a configuração de GPU ao regenerar o servidor, use `--gpu` novamente.
+
+Depois de iniciado, confira se o PyTorch dentro do contêiner reconhece a GPU:
+
+```bash
+docker exec ki-karro-oke-server python -c "import torch; print('GPU disponível:', torch.cuda.is_available())"
 ```
 
-Changes the text color to `COLOR` and the text outline color to `OUTLINE_COLOR`.
-Does not change the singer.
--->
+O resultado `True` confirma o acesso da instalação PyTorch à GPU, mas não garante que todos os plugins a utilizem. Modelos grandes também podem exceder a memória da placa. Veja mais detalhes no [guia de instalação](docs/INSTALACAO.md).
 
-#### `[Verse 1]`, `[Chorus]`, etc. — add a named section
+## Onde ficam meus projetos?
 
-```ini
-[Section Name]
+Os projetos e suas mídias ficam no **OPFS**, armazenamento privado do navegador associado ao endereço do site. As preferências e os servidores cadastrados ficam no armazenamento local do navegador.
+
+- Limpar os dados do site pode apagar projetos e configurações.
+- Outro navegador, computador, nome de host ou porta usa outro armazenamento: um projeto em `localhost:5173` não aparece automaticamente em `karaoke.localhost:5173`.
+- Algumas configurações ou janelas privativas podem bloquear o OPFS; nesse caso, use uma janela normal e confira as permissões.
+- Para backup ou transferência, exporte o projeto como **`.kary`** e guarde o arquivo em lugar seguro.
+
+## Dicas para letra e sincronia
+
+No editor, cada linha escrita corresponde a uma linha de letra. Linhas vazias, comentários `//` e comandos não são exibidos no vídeo. Para organizar a letra, use seções como `[Verso 1]` e `[Refrão]`. Os comandos `[break]` e `[batchbreak]` controlam quebras da apresentação.
+
+No painel de sincronia, é possível marcar tempos por linha ou por palavra e ajustar visualmente na linha do tempo. Confira a prévia antes de exportar. A renderização no navegador pode demorar; existe também um [renderizador nativo](native-renderer/README.md).
+
+## Desenvolvimento e contribuição
+
+```bash
+bun run check       # verificação Svelte e TypeScript
+bun run test        # testes unitários
+bun run test:e2e    # testes de interface com Playwright
 ```
 
-Section names must start with an uppercase letter but are otherwise arbitrary
-and can be used to organize your lyrics. They are not displayed during playback,
-but they can help you navigate your lyrics while editing.
+Sugestões, relatos de problemas e contribuições são bem-vindos. O [README anterior do Kary](docs/KARY-ORIGINAL.md) foi preservado como referência histórica; ele pode não refletir as mudanças deste fork.
 
-Section names also create batch breaks in the timeline, which control how
-lyrics are batched on screen.
+## Créditos e licença
 
-#### `[break]` — add a full break
-
-```ini
-[break]
-[br] // shorthand
-```
-
-Adds a full break in the overlay, which forces the entire overlay to clear
-before drawing any other lines. Good for resetting the overlay during long
-pauses.
-
-#### `[batchbreak]` — add a batch break
-
-```ini
-[batchbreak]
-[bbr] // shorthand
-```
-
-Adds a batch break, which forces next lines to be drawn in a new batch. If the
-current batch isn't full, it will be padded with blank lines. Good for resetting
-batch alignment or creating a visual break without a full clear.
-
-Batch breaks are automatically added at section breaks, but you can use this
-command to add batch breaks within sections if needed.
-
-### 3. Configure style and overlay
-
-The editor's Settings panel lets you configure:
-
-**Overlay settings:**
-
-- **Line count**: max number of lines displayed at once
-- **Batch size**: number of lines to show/hide together during playback
-- **Predraw**: how long to display lines before their set time (in seconds)
-- **Postdraw**: how long to display lines after they're finished (in seconds)
-
-**Style settings:**
-
-- **Font family** and **font weight**
-  - You can use any font available on your system. Download and install new
-    fonts on your system to use them in the editor.
-- **Font size** (in pixels, rendered at 1920×1080)
-- **Active text color** and **inactive text color** (for upcoming/unsung lines)
-- **Outline width** and **outline color**
-- **Text alignment** (left, center, right)
-- **Vertical position** (top, middle, bottom)
-- **Line spacing** and **letter spacing** (in pixels)
-- **Padding** from the canvas edge (in pixels)
-- **Fade duration** for line fade-in/out (in seconds, 0 = instant)
-
-All changes are reflected in real time in the preview panel.
-
-### 4. Set timing
-
-First, calibrate your audio offset using the calibration dialog (in the settings
-panel). This compensates for any latency in your audio output so that the
-timings you set align correctly with the music.
-
-Then, switch to the timing panel to add timing info. Choose between two timing modes:
-
-- **Line mode**: set a single timestamp/time range for each line. This is
-  simplest but doesn't allow for precise word-level timing.
-
-  To set line timestamps, click on a line, play the song, and press `X` when the
-  line should start and `C` when it should end. Starting the next line will also
-  automatically end the previous line if it hasn't been ended yet.
-
-  In the video, the line will be filled from left to right over the duration
-  between the start and end timestamps. Use the timeline editor to adjust
-  timestamps visually if needed.
-
-- **Word mode**: set individual timestamps/time ranges for each word. This
-  allows for precise karaoke-style timing but requires more effort to set up.
-
-  To set word timestamps, click on a line to focus it, play the song, and press
-  `,` to set the start of a word and `.` to set the end of a word. Starting the
-  next word will also automatically end the previous word if it hasn't been
-  ended yet. Advancing past the end of the current line will also automatically
-  move to the next line.
-
-  Words will be filled in one by one according to their timestamps during
-  playback. Use the timeline editor to adjust timestamps visually if needed.
-
-To move around without setting timing marks, use the arrow keys (Up/Down to move
-lines, Left/Right to move words.)
-
-### 5. Review and fine-tune
-
-The bottom timeline shows playback controls (play, pause, seek, playback rate)
-and timing visualization. Use it and the real-time preview to review the video
-and make sure the timing and styling look good. Adjust settings, lyrics, and
-timing as needed.
-
-Any layout issues (e.g. overflowing text, problematic timing) will be shown in
-the lyric editor and problems panel. Fix any issues to ensure the best results
-in the final video.
-
-### 6. Export to video
-
-When you're happy with the song, export it to a video file from the menu. This
-renders the song with the configured audio, lyrics, and styling into a plain
-video file that can be shared and played on any device.
-
-#### Caveat: in-browser rendering is slow
-
-Due to web platform limitations, the web-based renderer is quite slow, so
-exporting can take a long time. For better performance, you can download a Rust
-CLI tool that does the rendering locally on your machine. It yields the same
-output as the web renderer, just much faster and in better quality.
-
-A download link is available in the web app, or you can build it from source
-(see [native-renderer/README.md](native-renderer/README.md) for more info).
-
-### Save and resume
-
-Projects auto-save to OPFS as you work. You can safely close the tab and come
-back later to continue editing.
-
-If you'd like to save a backup of your project or move it to another device, you
-can it as a `.kary` project file, which is a zip archive containing your media
-files and project data. You can import a `.kary` file back into the editor to
-resume work on it.
-
-## Caveats and limitations
-
-- The web-based renderer is slow, so exporting can take a long time. Use the
-  native renderer for better performance.
-- The editor is fixed to only 1920x1080 output for now.
-- Support for lyric text other than Latin characters may be spotty, especially
-  for complex scripts.
-- Word-level timing is based on whitespace separation, so it doesn't work well
-  for languages that don't use spaces between words (e.g. Chinese, Japanese).
-- Most parameters are fixed for the entire song, so you can't have different
-  styles or settings for different sections of the song.
-
-## Contributing
-
-Contributions are welcome! If you'd like to contribute, please open an issue or
-submit a pull request.
-
-## License
-
-kary is licensed under the GNU General Public License v3.0. See
-[LICENSE](LICENSE) for more details.
+Ki-Karro-Okê é um fork da Ameciclo baseado no trabalho do projeto [Kary](https://github.com/calico32/kary). O código é distribuído sob a licença **GNU GPL-3.0**; consulte [LICENSE](LICENSE).

@@ -17,6 +17,7 @@
 		type ServiceRegistry,
 	} from '$lib/kary/services/storage'
 	import type { JobInfo } from '$lib/kary/services/types'
+	import { serverPageUrl } from '$lib/kary/plugins/external-url'
 
 	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
 
@@ -293,6 +294,18 @@
 					>
 						{t('Testar', 'Test')}
 					</button>
+					{#if serverPageUrl(server.url)}
+						<a
+							class="rounded px-1.5 py-0.5 text-[11px] text-sky-300 hover:bg-zinc-700"
+							href={serverPageUrl(server.url) ?? undefined}
+							target="_blank"
+							rel="noopener noreferrer"
+							title={t(
+								'Abre o endereço cadastrado; nem todo servidor possui uma página.',
+								'Opens the registered address; not every server has a web page.',
+							)}>{t('Abrir servidor', 'Open server')} ↗</a
+						>
+					{/if}
 					<button
 						class="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-sky-300 hover:bg-zinc-700 disabled:opacity-40"
 						disabled={installState[server.id]?.progress != null}

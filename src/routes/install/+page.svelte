@@ -154,6 +154,18 @@
 					'It downloads the programs and starts the server by itself — it may take a few minutes. At the end a “token” (password) appears, like: ✓ Server up: http://localhost:8000 (token: …).',
 				)}
 			</p>
+			<p class="mt-2 text-xs text-zinc-400">
+				{t(
+					'Quando estiver ligado, abra a página do servidor para escolher quais modelos baixar:',
+					'Once it is running, open the server page to choose which models to download:',
+				)}
+				<a
+					href="http://localhost:8000/"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="text-sky-300 underline">http://localhost:8000/ ↗</a
+				>
+			</p>
 			<p class="mt-2 text-xs text-amber-300">
 				{t(
 					'O Docker publica a porta 8000 também na rede por padrão. Use uma rede confiável, proteja o token e não exponha essa porta à internet.',

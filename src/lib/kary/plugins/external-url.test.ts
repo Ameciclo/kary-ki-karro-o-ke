@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { safeExternalUrl } from './external-url'
+import { safeExternalUrl, serverPageUrl } from './external-url'
 
 describe('safeExternalUrl', () => {
 	it('accepts http and https links', () => {
@@ -10,5 +10,17 @@ describe('safeExternalUrl', () => {
 		expect(safeExternalUrl('javascript:alert(1)')).toBeNull()
 		expect(safeExternalUrl('https://user:pass@example.com')).toBeNull()
 		expect(safeExternalUrl('not a url')).toBeNull()
+	})
+})
+
+describe('serverPageUrl', () => {
+	it('removes query and fragment without changing the server path', () => {
+		expect(serverPageUrl('http://localhost:8000/base?token=secret#other')).toBe(
+			'http://localhost:8000/base',
+		)
+	})
+	it('rejects unsafe URLs and embedded credentials', () => {
+		expect(serverPageUrl('https://user:pass@example.com')).toBeNull()
+		expect(serverPageUrl('javascript:alert(1)')).toBeNull()
 	})
 })

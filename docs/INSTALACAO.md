@@ -38,7 +38,30 @@ bun install
 bun run dev
 ```
 
+Por padrão, esse comando disponibiliza o editor também na rede local. Use-o
+apenas em uma rede confiável: outras pessoas na rede podem acessar o servidor de
+desenvolvimento, que não é protegido por senha. Não exponha a porta à internet.
+Para limitar o acesso ao próprio computador, use `bun run dev:local`.
+
+O Vite mostra os endereços de rede disponíveis no terminal. Em outro computador,
+o navegador usa seu próprio armazenamento; além disso, o endereço HTTP da rede
+pode não ser considerado seguro pelo navegador, impedindo armazenamento de
+projetos, gravação e outros recursos. Um endereço `localhost` usado em outro
+computador aponta para esse outro computador, não para o servidor da Ameciclo.
+
 Abra o endereço mostrado no terminal (normalmente `http://localhost:5173`).
+Em navegadores que resolvem nomes `.localhost`, também é possível usar
+`http://karaoke.localhost:5173` — se o terminal mostrar outra porta, use essa
+porta no endereço amigável. O nome sem porta só funciona se houver um servidor
+configurado para atendê-lo na porta 80, o que este instalador não faz.
+
+**Atenção aos projetos existentes:** `karaoke.localhost` e `localhost` são
+origens diferentes no navegador. Projetos e servidores cadastrados em um
+endereço não aparecem automaticamente no outro, nem em outra porta. Continue
+usando o endereço antigo ou exporte seus projetos como `.kary` e importe-os
+no novo endereço; cadastre novamente o servidor. Não limpe os dados do endereço
+antigo antes de conferir os backups. Se o nome amigável não abrir no seu
+navegador, use o endereço `localhost` mostrado no terminal.
 
 ## 3. Instalar o servidor de processamento (opcional, recomendado)
 
@@ -52,7 +75,30 @@ bash scripts/install-ki-karro-oke-server.sh
 - O script reutiliza o token de instalações anteriores (fica em
   `ki-karro-oke-server/.env`).
 - Ao final ele imprime o **token** — guarde-o.
+- O link de acesso rápido exibido no terminal abre a página com o token já
+  preenchido. Ele contém a senha: **não compartilhe o link nem a saída do
+  terminal**. O token fica no fragmento (`#`), que não é enviado na requisição
+  HTTP, e a página o remove do endereço ao abrir. Outros programas locais ou
+  extensões do navegador ainda podem ver o link antes disso.
 - Para regenerar mais tarde (novos serviços), rode o mesmo comando de novo.
+- Abra **http://localhost:8000/** e conecte com o token. A página mostra os
+  modelos detectados e permite instalar, adicionar outros à fila, cancelar ou
+  remover cada um. Ela não cadastra o servidor no editor.
+- Remover pede confirmação e apaga apenas os arquivos conhecidos do modelo;
+  não apaga projetos ou volumes inteiros. Para evitar conflitos, aguarde ou
+  cancele as tarefas antes de remover. O modelo do Ollama pode ser compartilhado
+  por outros aplicativos usando o mesmo servidor Ollama.
+- O modelo de alinhamento passa a usar `/models/whisper` no volume persistente.
+  Caches antigos em outros locais não são migrados nem apagados automaticamente.
+  Modelos podem ser baixados outra vez quando usados após sua remoção.
+- A página permite solicitar o cancelamento. Os próximos modelos não serão
+  iniciados, mas algumas bibliotecas precisam terminar a etapa atual; o Ollama
+  pode continuar o download independentemente. Modelos concluídos são mantidos.
+- A imagem Docker ainda inclui os programas de todos os serviços: a seleção nessa
+  página controla o download antecipado dos **modelos**, não o tamanho inicial
+  da imagem. Alguns modelos também são baixados automaticamente no primeiro uso.
+- O Docker publica a porta 8000 na rede por padrão. Use uma rede confiável, não
+  exponha a porta à internet e mantenha o token em segredo.
 
 **GPU NVIDIA (opcional):** acelera bastante a geração de capas. Exige drivers
 NVIDIA + [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html):

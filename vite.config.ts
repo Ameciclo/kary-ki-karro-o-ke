@@ -41,9 +41,9 @@ export default defineConfig({
 				maximumFileSizeToCacheInBytes: 50 * 1024 * 1024,
 			},
 			manifest: {
-				name: 'kary',
-				short_name: 'kary',
-				description: 'In-browser karaoke song editor',
+				name: 'Ki-Karro-Okê',
+				short_name: 'Ki-Karro-Okê',
+				description: 'Editor de karaokês e paródias no navegador',
 				theme_color: '#18181b',
 				background_color: '#18181b',
 				display: 'standalone',
@@ -51,7 +51,7 @@ export default defineConfig({
 				scope: '/',
 				icons: [
 					{
-						src: '/favicon.svg',
+						src: '/favicon-ameciclo.svg',
 						sizes: 'any',
 						type: 'image/svg+xml',
 						purpose: 'any',

@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<link rel="icon" href="/favicon-ameciclo.svg" type="image/svg+xml">
+	<title>Configurar servidor · Ki-Karro-Okê</title>
+	<script>
+		// URL fragments never reach the server; remove the token from the visible URL
+		// and history immediately, before accepting any action.
+		const startupToken = new URLSearchParams(location.hash.slice(1)).get('token')
+		if (startupToken !== null) history.replaceState(null, '', location.pathname + location.search)
+	</script>
+	<style>
+		:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #18181b; color: #f4f4f5; }
+		body { margin: 0; }
+		main { max-width: 760px; margin: auto; padding: 2rem 1rem 4rem; }
+		h1 { font-size: 1.8rem; } p { line-height: 1.5; }
+		.box, label.module { display: block; background: #27272a; border: 1px solid #52525b; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+		.muted { color: #d4d4d8; } .hint { color: #a1a1aa; font-size: .9rem; }
+		.module { display: block; background: #27272a; border: 1px solid #52525b; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+		.module p { margin: .4rem 0; } .actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; }
+		input[type=password] { display: block; box-sizing: border-box; width: 100%; margin-top: .5rem; padding: .7rem; color: white; background: #18181b; border: 1px solid #71717a; border-radius: .3rem; }
+		button { cursor: pointer; background: #e4e4e7; border: 0; border-radius: .3rem; padding: .7rem 1rem; font-weight: bold; color: #18181b; }
+		button:disabled { opacity: .5; cursor: default; } progress { width: 100%; accent-color: #38bdf8; } .error { color: #fca5a5; } .success { color: #86efac; }
+		.waiting-bar { height: .5rem; background: #52525b; border-radius: 1rem; }
+		.module progress, .module .waiting-bar { display: block; margin-top: .4rem; }
+		code { overflow-wrap: anywhere; } .danger { background: #7f1d1d; color: white; }
+	</style>
+</head>
+<body>
+<main>
+	<label for="language">Idioma / Language</label>
+	<select id="language"><option value="pt">Português</option><option value="en">English</option></select>
+	<h1 data-en="Set up your server">Configure seu servidor</h1>
+	<p class="muted" data-en="The server is optional. Choose which AI models to download now. You can return to this page to download others later.">O servidor é opcional. Escolha quais modelos de inteligência artificial quer baixar agora. Você pode voltar a esta página para baixar outros depois.</p>
+	<div class="box">
+		<strong data-en="Before you begin">Antes de começar</strong>
+		<p class="hint" data-en="The server image already includes the service software; this page only selects models. Searching and downloading songs is included and requires internet. Other models may also download on first use.">A imagem do servidor já inclui os programas dos serviços; esta página escolhe apenas os modelos. Buscar e baixar músicas já está incluído e precisa de internet. Outros modelos também podem ser baixados no primeiro uso de cada serviço.</p>
+		<p class="hint" data-en="Sizes are approximate and this may take time. Docker may expose this server on the network: use a trusted network, do not publish its port to the internet, and do not share your token.">Os tamanhos são aproximados e o processo pode demorar. O Docker pode expor este servidor na rede: use uma rede confiável, não publique a porta na internet e não compartilhe seu token.</p>
+	</div>
+	<label for="token"><strong data-en="Server token">Token do servidor</strong></label>
+	<input id="token" type="password" autocomplete="off" placeholder="Cole o token mostrado pelo instalador">
+	<p class="hint" data-en="Find KIKARRO_TOKEN= in ki-karro-oke-server/.env, inside the folder used for installation. This page does not save the token.">Ele está na linha KIKARRO_TOKEN= do arquivo ki-karro-oke-server/.env, na pasta usada para instalar. O token não é salvo por esta página.</p>
+	<details class="box">
+		<summary data-en="How do I recover my token?">Como recuperar meu token?</summary>
+		<p class="hint" data-en="On the computer hosting the server, open a terminal in the folder where you ran the installer and run this command:">No computador onde o servidor foi instalado, abra um terminal na pasta onde você executou o instalador e rode este comando:</p>
+		<code id="token-command">grep '^KIKARRO_TOKEN=' ki-karro-oke-server/.env</code>
+		<button id="copy-command" type="button" data-en="Copy command">Copiar comando</button>
+		<p class="hint" data-en="Copy only the value after = into the token field. Do not share it. The page cannot read the file automatically.">Copie somente o valor depois de = para o campo de token. Não compartilhe essa senha. A página não lê o arquivo automaticamente.</p>
+		<p id="copy-status" class="hint" role="status"></p>
+	</details>
+	<h2 data-en="Manage models">Gerenciar modelos</h2>
+	<p class="hint" data-en="Connect with your token to see installed models. You can queue another while one is installing.">Conecte com o token para ver os modelos instalados. Você pode adicionar outro à fila durante uma instalação.</p>
+	<button id="connect" type="button" data-en="Connect / refresh">Conectar / atualizar</button>
+	<p id="status" class="hint" role="status"></p>
+	<div id="models" aria-live="polite"></div>
+	<p class="hint" data-en="Cancellation prevents queued work from starting. Some libraries must finish the current step; Ollama may continue independently. Removing a model does not delete your projects.">Cancelar impede o início do modelo na fila. Algumas bibliotecas precisam terminar a etapa atual; o Ollama pode continuar de forma independente. Remover um modelo não apaga seus projetos.</p>
+	<p id="error" class="error" role="alert"></p>
+	<p class="hint" data-en="Then register the server in Ki-Karro-Okê using http://localhost:8000 and the same token. Installing models does not register the server automatically.">Depois, no Ki-Karro-Okê, cadastre o servidor com o endereço http://localhost:8000 e o mesmo token. A instalação de modelos não cadastra o servidor automaticamente.</p>
+</main>
+<script>
+	const tokenInput = document.querySelector('#token')
+	if (startupToken !== null) tokenInput.value = startupToken
+	const language = document.querySelector('#language')
+	const translated = [...document.querySelectorAll('[data-en]')].map(node => [node, node.textContent, node.dataset.en])
+	const t = (pt, en) => language.value === 'en' ? en : pt
+	let currentModels = []
+	let timer = null
+	let connectedToken = ''
+	let refreshVersion = 0
+	const busy = new Set()
+	const catalog = {
+		separate: ['Separar voz e instrumental', 'Separate vocals and instrumental', 'MDX-Net · ~66 MB'],
+		align: ['Sincronizar letra com áudio', 'Sync lyrics to audio', 'Whisper base · ~140 MB'],
+		transcribe: ['Transcrever áudio', 'Transcribe audio', 'Whisper small · ~500 MB'],
+		cover: ['Gerar capas', 'Generate covers', 'DreamShaper 8 · vários GB / several GB'],
+		'cover-prompt': ['Sugerir prompt de capa', 'Suggest cover prompts', 'Ollama Qwen 2.5 3B · ~2 GB'],
+	}
+	const status = document.querySelector('#status')
+	const error = document.querySelector('#error')
+	const models = document.querySelector('#models')
+	language.addEventListener('change', () => {
+		document.documentElement.lang = language.value === 'en' ? 'en' : 'pt-BR'
+		for (const [node, pt, en] of translated) node.textContent = t(pt, en)
+		tokenInput.placeholder = t('Cole o token mostrado pelo instalador', 'Paste the token shown by the installer')
+		renderModels()
+	})
+	document.querySelector('#copy-command').addEventListener('click', async () => {
+		const message = document.querySelector('#copy-status')
+		try {
+			await navigator.clipboard.writeText(document.querySelector('#token-command').textContent)
+			message.textContent = t('Comando copiado.', 'Command copied.')
+		} catch {
+			message.textContent = t('Não foi possível copiar; selecione o comando acima.', 'Could not copy; select the command above.')
+		}
+	})
+	async function request(path, options = {}) {
+		const response = await fetch(path, { ...options, headers: { Authorization: `Bearer ${connectedToken}` }, cache: 'no-store' })
+		if (!response.ok) {
+			let detail = `HTTP ${response.status}`
+			try { detail = (await response.json()).detail || detail } catch {}
+			throw new Error(detail)
+		}
+		return response.json()
+	}
+	function addButton(container, label, action, disabled, danger = false) {
+		const button = document.createElement('button')
+		button.type = 'button'
+		button.textContent = label
+		button.disabled = disabled
+		if (danger) button.className = 'danger'
+		button.addEventListener('click', action)
+		container.append(button)
+	}
+	function renderModels() {
+		models.replaceChildren()
+		const anyActive = currentModels.some(model => !!model.jobId)
+		for (const model of currentModels) {
+			const info = catalog[model.id]
+			if (!info) continue
+			const card = document.createElement('section')
+			card.className = 'module'
+			const title = document.createElement('strong')
+			title.textContent = t(info[0], info[1])
+			card.append(title)
+			const description = document.createElement('p')
+			description.className = 'hint'
+			description.textContent = info[2]
+			card.append(description)
+			const state = document.createElement('p')
+			const active = !!model.jobId
+			if (active) {
+				state.textContent = model.cancelRequested ? t('Cancelamento solicitado; aguarde a etapa atual.', 'Cancellation requested; waiting for the current step.') : model.state === 'queued' ? t('Na fila', 'Queued') : t('Baixando/preparando', 'Downloading/preparing')
+				state.className = 'hint'
+			} else if (model.installed === true) {
+				state.textContent = t('Instalado', 'Installed')
+				state.className = 'success'
+			} else if (model.state === 'error') {
+				state.textContent = `${t('Falhou', 'Failed')}: ${model.error || t('erro desconhecido', 'unknown error')}`
+				state.className = 'error'
+			} else if (model.state === 'cancelled') {
+				state.textContent = t('Cancelado; não instalado.', 'Cancelled; not installed.')
+				state.className = 'hint'
+			} else if (model.installed === null) {
+				state.textContent = t('Estado indisponível; verifique o serviço.', 'Status unavailable; check the service.')
+				state.className = 'hint'
+			} else {
+				state.textContent = model.filesPresent ? t('Não instalado (arquivos incompletos)', 'Not installed (incomplete files)') : t('Não instalado', 'Not installed')
+				state.className = 'hint'
+			}
+			card.append(state)
+			if (active) {
+				if (typeof model.progress === 'number') {
+					const bar = document.createElement('progress')
+					bar.max = 1
+					bar.value = model.progress
+					bar.setAttribute('aria-label', `${t(info[0], info[1])}: ${t('camada atual', 'current layer')}`)
+					card.append(bar)
+					const progressLabel = document.createElement('p')
+					progressLabel.className = 'hint'
+					progressLabel.textContent = `${t('Camada atual', 'Current layer')}: ${Math.round(model.progress * 100)}%`
+					card.append(progressLabel)
+				} else {
+					const bar = document.createElement('div')
+					bar.className = 'waiting-bar'
+					bar.setAttribute('aria-hidden', 'true')
+					card.append(bar)
+				}
+			}
+			const actions = document.createElement('div')
+			actions.className = 'actions'
+			if (active) {
+				addButton(actions, t('Cancelar', 'Cancel'), () => cancelModel(model), busy.has(model.id) || model.cancelRequested, true)
+			} else {
+				if (model.installed !== true) addButton(actions, t('Instalar', 'Install'), () => installModel(model), busy.has(model.id))
+				if (model.installed === true || model.filesPresent === true) addButton(actions, t('Remover', 'Remove'), () => removeModel(model), busy.has(model.id) || anyActive, true)
+			}
+			card.append(actions)
+			models.append(card)
+		}
+	}
+	async function refreshModels() {
+		if (!connectedToken) return
+		const version = ++refreshVersion
+		try {
+			const data = await request('/models')
+			if (version !== refreshVersion) return
+			currentModels = Array.isArray(data.models) ? data.models : []
+			error.textContent = ''
+			status.textContent = t('Estado atualizado.', 'Status updated.')
+			renderModels()
+		} catch (e) {
+			if (version !== refreshVersion) return
+			status.textContent = t('Não foi possível consultar os modelos.', 'Could not check models.')
+			error.textContent = e.message
+			currentModels = []
+			renderModels()
+		}
+		clearTimeout(timer)
+		timer = setTimeout(refreshModels, 2500)
+	}
+	async function action(model, run) {
+		if (busy.has(model.id)) return
+		busy.add(model.id)
+		renderModels()
+		try { await run(); await refreshModels() }
+		catch (e) { await refreshModels(); error.textContent = e.message }
+		finally { busy.delete(model.id); renderModels() }
+	}
+	function installModel(model) {
+		return action(model, async () => {
+			const data = new FormData()
+			data.set('service', 'install-models')
+			data.set('params', JSON.stringify({ steps: [model.id] }))
+			await request('/jobs', { method: 'POST', body: data })
+		})
+	}
+	function cancelModel(model) {
+		if (!window.confirm(t('Cancelar esta tarefa? Se ela incluir outros modelos, todos serão cancelados.', 'Cancel this job? If it includes other models, all will be cancelled.'))) return
+		return action(model, () => request(`/jobs/${encodeURIComponent(model.jobId)}`, { method: 'DELETE' }))
+	}
+	function removeModel(model) {
+		const name = t(catalog[model.id][0], catalog[model.id][1])
+		if (!window.confirm(t(`Remover ${name}? Os arquivos deste modelo serão apagados; ele poderá ser baixado novamente. Se for compartilhado por outro aplicativo, ele também será afetado.`, `Remove ${name}? Its files will be deleted; it can be downloaded again. Other apps sharing this model may also be affected.`))) return
+		return action(model, () => request(`/models/${encodeURIComponent(model.id)}`, { method: 'DELETE' }))
+	}
+	document.querySelector('#connect').addEventListener('click', () => {
+		const token = tokenInput.value.trim()
+		if (!token) { error.textContent = t('Cole o token do servidor.', 'Paste the server token.'); return }
+		connectedToken = token
+		refreshModels()
+	})
+	tokenInput.addEventListener('input', () => {
+		if (connectedToken && tokenInput.value.trim() !== connectedToken) {
+			connectedToken = ''
+			refreshVersion++
+			clearTimeout(timer)
+			currentModels = []
+			renderModels()
+			status.textContent = t('Token alterado; conecte novamente.', 'Token changed; reconnect.')
+		}
+	})
+	if (startupToken !== null && tokenInput.value.trim()) {
+		connectedToken = tokenInput.value.trim()
+		refreshModels()
+	}
+</script>
+</body>
+</html>

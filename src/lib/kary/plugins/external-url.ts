@@ -8,3 +8,13 @@ export function safeExternalUrl(value: string): string | null {
 		return null
 	}
 }
+
+/** Open a registered server without carrying query parameters or fragments. */
+export function serverPageUrl(value: string): string | null {
+	const safe = safeExternalUrl(value)
+	if (!safe) return null
+	const url = new URL(safe)
+	url.search = ''
+	url.hash = ''
+	return url.href
+}

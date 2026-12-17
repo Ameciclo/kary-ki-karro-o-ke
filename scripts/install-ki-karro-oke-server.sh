@@ -13,6 +13,7 @@
 #   bash scripts/install-ki-karro-oke-server.sh --no-build  # só gera os arquivos
 #   bash scripts/install-ki-karro-oke-server.sh --gpu       # NVIDIA + Ollama
 #   bash scripts/install-ki-karro-oke-server.sh --token MEUTOKEN
+#   bash scripts/install-ki-karro-oke-server.sh --no-open  # não abre o navegador
 #
 # Os programas são elementos existentes (baixados pelo pip dentro do Docker) —
 # por isso a pasta gerada fica fora do repositório.
@@ -20,13 +21,16 @@
 set -euo pipefail
 
 DEST="ki-karro-oke-server"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 BUILD=1
 TOKEN=""
 GPU=0
+OPEN_BROWSER=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-build) BUILD=0 ;;
     --gpu) GPU=1 ;;
+    --no-open) OPEN_BROWSER=0 ;;
     --token) TOKEN="${2:?--token precisa de um valor}"; shift ;;
     *) DEST="$1" ;;
   esac
@@ -80,7 +84,7 @@ from typing import Any, Callable, Optional
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 TOKEN = os.environ.get("KIKARRO_TOKEN", "")
 DATA = Path(os.environ.get("KIKARRO_DATA_DIR", "/data"))
@@ -97,7 +101,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=os.environ.get(
-        "KIKARRO_CORS", r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+        "KIKARRO_CORS", r"^https?://(localhost|karaoke\.localhost|127\.0\.0\.1)(:\d+)?$"
     ),
     allow_methods=["*"],
     allow_headers=["*"],
@@ -220,7 +224,7 @@ def run_align(input_path: Path, model: str, params: dict, out: Path, progress: P
 
     progress(0.10, "carregando modelo whisper base (1ª vez baixa ~140 MB)")
     if model not in _align_model_cache:
-        _align_model_cache[model] = stable_whisper.load_model(model)
+        _align_model_cache[model] = stable_whisper.load_model(model, download_root=str(MODELS / "whisper"))
     st_model = _align_model_cache[model]
 
     progress(0.4, "alinhando letra ao áudio")
@@ -523,7 +527,7 @@ _INSTALL_STEPS: list[dict] = [
         "id": "cover-prompt",
         "label": "Sugestão de prompt (Ollama qwen2.5:3b · ~2 GB)",
         "weight": 0.35,
-        "run": lambda: _install_ollama(),
+        "run": lambda progress, cancelled: _install_ollama(progress, cancelled),
     },
 ]
 
@@ -543,7 +547,7 @@ def _install_separate() -> None:
 
 def _install_align() -> None:
     import stable_whisper
-    stable_whisper.load_model("base")
+    stable_whisper.load_model("base", download_root=str(MODELS / "whisper"))
 
 
 def _install_transcribe() -> None:
@@ -562,43 +566,73 @@ def _install_cover() -> None:
     )
 
 
-def _install_ollama() -> None:
+def _install_ollama(progress: Callable[[float, str], None], cancelled: Callable[[], bool]) -> None:
     url = os.environ.get("KIKARRO_OLLAMA_URL", "http://ollama:11434").rstrip("/")
     pull = urllib.request.Request(url + "/api/pull",
         data=json.dumps({"model": "qwen2.5:3b", "stream": True}).encode("utf-8"),
         headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(pull, timeout=3600) as response:
         for line in response:
+            if cancelled():
+                raise JobCancelled()
             try:
                 chunk = json.loads(line.decode("utf-8"))
             except ValueError:
                 continue
             if chunk.get("error"):
                 raise RuntimeError(str(chunk["error"])[:300])
+            total, completed = chunk.get("total"), chunk.get("completed")
+            if isinstance(total, int) and isinstance(completed, int) and total > 0:
+                progress(min(1.0, completed / total), "Progresso da camada atual do Ollama")
 
 
-def run_install_models(input_path: Optional[Path], model: str, params: dict, out: Path, progress: ProgressFn) -> list:
+def run_install_models(input_path: Optional[Path], model: str, params: dict, out: Path, progress: ProgressFn,
+                       update: Optional[Callable[[str, str, Optional[str], Optional[float]], Optional[bool]]] = None,
+                       cancelled: Optional[Callable[[], bool]] = None) -> list:
     import gc
     import torch
 
     wanted = params.get("steps")
-    steps = [s for s in _INSTALL_STEPS if not wanted or s["id"] in wanted]
+    steps = [s for s in _INSTALL_STEPS if wanted is None or s["id"] in wanted]
+    update = update or (lambda _id, _state, _error, _fraction: None)
+    cancelled = cancelled or (lambda: False)
     report: list[dict] = []
     accumulated = 0.0
     total_weight = sum(s["weight"] for s in steps) or 1.0
     for step in steps:
+        if cancelled() or update(step["id"], "running", None, None) is False:
+            update(step["id"], "cancelled", None, None)
+            report.append({"id": step["id"], "ok": False, "error": None, "state": "cancelled"})
+            continue
+        if model_available(step["id"]) is True:
+            update(step["id"], "done", None, None)
+            report.append({"id": step["id"], "ok": True, "error": None, "state": "done", "alreadyInstalled": True})
+            accumulated += step["weight"]
+            continue
+        if cancelled():
+            update(step["id"], "cancelled", None, None)
+            report.append({"id": step["id"], "ok": False, "error": None, "state": "cancelled"})
+            continue
         progress(min(0.98, accumulated / total_weight), f"baixando {step['label']}")
-        ok, error = True, None
+        state, error = "done", None
         try:
-            step["run"]()
+            if step["id"] == "cover-prompt":
+                step["run"](lambda fraction, note: update(step["id"], "running", note, fraction), cancelled)
+            else:
+                step["run"]()
+            if model_available(step["id"]) is False:
+                raise RuntimeError("Os arquivos completos do modelo não foram encontrados após a instalação.")
+        except JobCancelled:
+            state = "cancelled"
         except Exception as exc:  # noqa: BLE001 — relatório continua com os demais
-            ok, error = False, str(exc)[:300]
-        report.append({"id": step["id"], "ok": ok, "error": error})
-        accumulated += step["weight"] / total_weight
+            state, error = "error", str(exc)[:300]
+        update(step["id"], state, error, None)
+        report.append({"id": step["id"], "ok": state == "done", "error": error, "state": state})
+        accumulated += step["weight"]
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-    progress(1.0, "instalação concluída")
+    progress(1.0, "instalação cancelada" if cancelled() else "instalação concluída")
     (out / "install.json").write_text(json.dumps({"steps": report}, ensure_ascii=False), encoding="utf-8")
     return ["install.json"]
 
@@ -616,6 +650,76 @@ _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
 _queue: "queue.Queue[str]" = queue.Queue()
 
+def _snapshot_has(repo: Path, files: list[str]) -> bool:
+    """Only complete Hugging Face snapshots count, never partial blobs."""
+    snapshots = repo / "snapshots"
+    if not snapshots.is_dir() or snapshots.is_symlink():
+        return False
+    for snapshot in snapshots.iterdir():
+        if snapshot.is_dir() and all((snapshot / filename).is_file() and (snapshot / filename).stat().st_size > 0 for filename in files):
+            return True
+    return False
+
+
+def model_available(model_id: str) -> Optional[bool]:
+    try:
+        if model_id == "separate":
+            path = MODELS / "uvr" / "UVR-MDX-NET-Inst_HQ_5.onnx"
+            return path.is_file() and path.stat().st_size >= 50_000_000
+        if model_id == "align":
+            path = MODELS / "whisper" / "base.pt"
+            return path.is_file() and path.stat().st_size >= 100_000_000
+        if model_id == "transcribe":
+            return _snapshot_has(MODELS / "hf" / "models--Systran--faster-whisper-small",
+                                 ["model.bin", "config.json", "tokenizer.json"])
+        if model_id == "cover":
+            return _snapshot_has(MODELS / "huggingface" / "models--Lykon--dreamshaper-8",
+                                 ["model_index.json", "unet/diffusion_pytorch_model.safetensors",
+                                  "vae/diffusion_pytorch_model.safetensors", "text_encoder/model.safetensors"])
+        if model_id == "cover-prompt":
+            url = os.environ.get("KIKARRO_OLLAMA_URL", "http://ollama:11434").rstrip("/")
+            with urllib.request.urlopen(url + "/api/tags", timeout=3) as response:
+                models = json.load(response).get("models", [])
+            return any(item.get("name") == "qwen2.5:3b" for item in models if isinstance(item, dict))
+    except (OSError, ValueError, KeyError, urllib.error.URLError):
+        return None
+    return None
+
+
+def managed_model_path(model_id: str) -> Optional[Path]:
+    return {
+        "separate": MODELS / "uvr" / "UVR-MDX-NET-Inst_HQ_5.onnx",
+        "align": MODELS / "whisper" / "base.pt",
+        "transcribe": MODELS / "hf" / "models--Systran--faster-whisper-small",
+        "cover": MODELS / "huggingface" / "models--Lykon--dreamshaper-8",
+    }.get(model_id)
+
+
+def remove_model_files(model_id: str) -> None:
+    """Remove only explicitly named model assets, never whole shared volumes."""
+    if model_id == "cover-prompt":
+        url = os.environ.get("KIKARRO_OLLAMA_URL", "http://ollama:11434").rstrip("/")
+        request = urllib.request.Request(url + "/api/delete", method="DELETE",
+            data=json.dumps({"model": "qwen2.5:3b"}).encode(), headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=30):
+            pass
+        return
+    path = managed_model_path(model_id)
+    if path is None:
+        raise RuntimeError("Modelo desconhecido.")
+    if path.is_symlink():
+        raise RuntimeError("Caminho do modelo é um link simbólico; remoção recusada.")
+    if not path.resolve().is_relative_to(MODELS.resolve()):
+        raise RuntimeError("Caminho fora do diretório de modelos; remoção recusada.")
+    if path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+    if model_id == "align":
+        _align_model_cache.pop("base", None)
+    if model_id == "transcribe":
+        _transcribe_model_cache.pop("small", None)
+
 
 def public_job(job: dict) -> dict:
     return {
@@ -631,6 +735,8 @@ def public_job(job: dict) -> dict:
         "error": job.get("error"),
         "note": job.get("note") or None,
         "createdAt": job.get("createdAt"),
+        "cancelRequested": bool(job.get("cancelRequested")),
+        "steps": [dict(step) for step in job.get("steps", [])],
     }
 
 
@@ -666,9 +772,28 @@ def worker() -> None:
                     job["progress"] = max(0.0, min(1.0, fraction))
                     job["note"] = note
 
-            files = service["run"](job["inputPath"], job["model"], job["params"], out, progress)
+            def is_cancelled() -> bool:
+                with _jobs_lock:
+                    return bool(job.get("cancelRequested"))
+
+            def update_step(step_id: str, state: str, detail: Optional[str], fraction: Optional[float]) -> bool:
+                with _jobs_lock:
+                    if state == "running" and job.get("cancelRequested"):
+                        return False
+                    for item in job.get("steps", []):
+                        if item["id"] == step_id:
+                            item.update(state=state, error=detail if state == "error" else None,
+                                        note=detail if state == "running" else None, progress=fraction)
+                            break
+                    return True
+
+            if job["service"] == "install-models":
+                files = run_install_models(job["inputPath"], job["model"], job["params"], out,
+                                           progress, update_step, is_cancelled)
+            else:
+                files = service["run"](job["inputPath"], job["model"], job["params"], out, progress)
             with _jobs_lock:
-                job["state"] = "done"
+                job["state"] = "cancelled" if job.get("cancelRequested") else "done"
                 job["progress"] = 1.0
                 job["files"] = [
                     {"name": f, "sizeBytes": (out / f).stat().st_size} for f in files
@@ -701,6 +826,60 @@ threading.Thread(target=worker, daemon=True).start()
 
 @app.get("/health")
 def health() -> dict:
+    return {"ok": True}
+
+@app.get("/", response_class=HTMLResponse)
+def setup_page() -> HTMLResponse:
+    return HTMLResponse(
+        (Path(__file__).parent / "setup.html").read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                 "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"},
+    )
+
+@app.get("/favicon-ameciclo.svg")
+def favicon() -> FileResponse:
+    return FileResponse(Path(__file__).parent / "favicon-ameciclo.svg", media_type="image/svg+xml")
+
+@app.get("/models")
+def models_status(authorization: str = Header(default="")) -> dict:
+    require_token(authorization)
+    available = {step["id"]: model_available(step["id"]) for step in _INSTALL_STEPS}
+    with _jobs_lock:
+        jobs = sorted(_jobs.values(), key=lambda job: job["createdAt"], reverse=True)
+        items = []
+        for step in _INSTALL_STEPS:
+            step_id = step["id"]
+            matches = [(job, item) for job in jobs for item in job.get("steps", []) if item["id"] == step_id]
+            active = next(((job, item) for job, item in matches if job["state"] in ("queued", "running") and item["state"] in ("queued", "running")), None)
+            last = active or (matches[0] if matches else None)
+            job, item = last if last else (None, None)
+            items.append({
+                "id": step_id, "installed": available[step_id],
+                "filesPresent": managed_model_path(step_id).exists() if managed_model_path(step_id) is not None else available[step_id],
+                "state": item["state"] if item else None,
+                "progress": item.get("progress") if item else None,
+                "error": item.get("error") if item else None,
+                "note": item.get("note") if item else None,
+                "jobId": job["id"] if active else None,
+                "cancelRequested": bool(job.get("cancelRequested")) if active else False,
+            })
+    return {"models": items}
+
+
+@app.delete("/models/{model_id}")
+def remove_model(model_id: str, authorization: str = Header(default="")) -> dict:
+    require_token(authorization)
+    if model_id not in {step["id"] for step in _INSTALL_STEPS}:
+        raise HTTPException(status_code=404, detail="Modelo desconhecido")
+    # Serializes deletion with job creation and worker startup. Do not remove
+    # any model while another operation may be reading or downloading it.
+    with _jobs_lock:
+        if any(job["state"] in ("queued", "running") for job in _jobs.values()):
+            raise HTTPException(status_code=409, detail="Aguarde ou cancele as tarefas antes de remover um modelo.")
+        try:
+            remove_model_files(model_id)
+        except (OSError, RuntimeError, urllib.error.URLError) as exc:
+            raise HTTPException(status_code=503, detail=f"Não foi possível remover o modelo: {exc}")
     return {"ok": True}
 
 
@@ -796,6 +975,12 @@ async def create_job(
         except ValueError:
             raise HTTPException(status_code=400, detail="params precisa ser um objeto JSON")
 
+    if service == "install-models" and "steps" in parsed:
+        steps = parsed["steps"]
+        valid = {step["id"] for step in _INSTALL_STEPS}
+        if not isinstance(steps, list) or not steps or any(not isinstance(step, str) or step not in valid for step in steps):
+            raise HTTPException(status_code=400, detail="Escolha ao menos um modelo válido")
+
     upload_path: Optional[Path] = None
     if file is not None and file.filename:
         if spec["needsFile"] is False:
@@ -816,7 +1001,8 @@ async def create_job(
         )
         file_hash = hash or hashlib.sha256(canonical.encode()).hexdigest()
 
-    key = result_key(file_hash, service, model, parsed)
+    # Installation must be retryable, even when a prior report recorded failures.
+    key = uuid.uuid4().hex if service == "install-models" else result_key(file_hash, service, model, parsed)
 
     # Reuso: mesmo áudio (ou mesma URL) + serviço + modelo + params → resposta imediata.
     cached = result_dir(key)
@@ -856,8 +1042,23 @@ async def create_job(
         "error": None,
         "createdAt": time.time(),
         "note": "",
+        "cancelRequested": False,
+        "steps": [
+            {"id": step["id"], "state": "queued", "error": None, "note": None, "progress": None}
+            for step in _INSTALL_STEPS
+            if service == "install-models" and ("steps" not in parsed or step["id"] in parsed["steps"])
+        ],
     }
+    if service == "install-models" and len(job["steps"]) == 1 and model_available(job["steps"][0]["id"]) is True:
+        raise HTTPException(status_code=409, detail="Este modelo já está instalado.")
     with _jobs_lock:
+        if service == "install-models":
+            requested = {item["id"] for item in job["steps"]}
+            for existing in _jobs.values():
+                if existing["state"] in ("queued", "running") and existing["service"] == "install-models":
+                    pending = {item["id"] for item in existing.get("steps", []) if item["state"] in ("queued", "running")}
+                    if requested & pending:
+                        raise HTTPException(status_code=409, detail="Este modelo já está na fila ou sendo instalado.")
         _jobs[job["id"]] = job
     _queue.put(job["id"])
     return {"jobId": job["id"], "reused": False}
@@ -892,11 +1093,17 @@ def cancel(job_id: str, authorization: str = Header(default="")) -> dict:
         job = _jobs.get(job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="Tarefa não encontrada")
-        if job["state"] in ("done", "error"):
+        if job["state"] in ("done", "error", "cancelled"):
             raise HTTPException(status_code=409, detail="Tarefa já finalizada")
-        job["state"] = "cancelled"
+        job["cancelRequested"] = True
+        if job["state"] == "queued":
+            job["state"] = "cancelled"
+            for step in job.get("steps", []):
+                step["state"] = "cancelled"
+        else:
+            job["note"] = "Cancelamento solicitado; aguardando a etapa atual."
         job["error"] = None
-    return {"ok": True}
+    return {"ok": True, "state": job["state"]}
 
 
 @app.get("/jobs/{job_id}/files/{name}")
@@ -914,6 +1121,9 @@ def job_file(job_id: str, name: str, authorization: str = Header(default="")) ->
         raise HTTPException(status_code=404, detail="Arquivo não encontrado")
     return FileResponse(path, filename=name)
 PYEOF
+
+cp "$SCRIPT_DIR/server-setup.html" "$DEST/app/setup.html"
+cp "$SCRIPT_DIR/../static/favicon-ameciclo.svg" "$DEST/app/favicon-ameciclo.svg"
 
 # ---------------------------------------------------------------------------
 cat > "$DEST/requirements.txt" <<'EOF'
@@ -1001,6 +1211,7 @@ Subir (com Ollama): docker compose --profile image up -d --build
 Parar:              docker compose --profile image down
 GPU NVIDIA:         docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build
 Docs:               http://localhost:8000/docs
+Configuração:       http://localhost:8000/
 Token:              $TOKEN
 
 No editor: aba Plugins → "servidores" → adicionar http://localhost:8000
@@ -1024,10 +1235,20 @@ if [[ "$BUILD" == "1" ]]; then
   else
     (cd "$DEST" && docker compose --profile image up -d --build)
   fi
+  # Percent-encode every token byte so even &, # and non-ASCII characters remain
+  # entirely inside the fragment. Fragments are not sent in HTTP requests.
+  ENCODED_TOKEN="$(printf '%s' "$TOKEN" | od -An -v -tx1 | tr -s '[:space:]' '\n' | sed '/^$/d; s/^/%/' | tr -d '\n')"
+  SETUP_URL="http://localhost:8000/#token=$ENCODED_TOKEN"
   echo
   echo "✓ Servidor no ar: http://localhost:8000  (token: $TOKEN)"
+  echo "  Acesso rápido à configuração: $SETUP_URL"
+  echo "  Esse link contém o token: não o compartilhe."
   echo "  No editor: aba Plugins → 'servidores' → adicionar http://localhost:8000 (token: $TOKEN)"
   echo "  Docs/OpenAPI: http://localhost:8000/docs"
+  if [[ "$OPEN_BROWSER" == "1" && -t 1 && ( -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ) ]] && command -v xdg-open >/dev/null; then
+    echo "  Abrindo a página de configuração no navegador…"
+    xdg-open "$SETUP_URL" >/dev/null 2>&1 &
+  fi
 else
   if [[ "$GPU" == "1" ]]; then
     echo "Para subir: cd $DEST && docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile image up -d --build"
