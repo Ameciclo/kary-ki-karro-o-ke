@@ -26,7 +26,7 @@ function activeLyricLines(ctx: Parameters<KaryPlugin['run']>[1]): string[] {
 
 export const alignLyricsPlugin: KaryPlugin = {
 	id: 'audio.align-lyrics',
-	name: 'Alinhar letra (servidor)',
+	name: 'Alinhar letra',
 	description:
 		'Sincroniza a letra ativa (Original ou Paródia) com o áudio usando Stable-ts no servidor: cada linha da sua letra vira um tempo. Prefere a faixa “Voz isolada” se existir. Linhas com baixa confiança são sinalizadas para revisão manual — nada entra no projeto sem você aplicar.',
 	category: 'timing',

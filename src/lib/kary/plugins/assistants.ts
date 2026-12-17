@@ -7,6 +7,7 @@ export const imageAssistantPlugin: KaryPlugin = {
 	category: 'visual',
 	version: '1.0.0',
 	assistant: 'image',
+	runtime: ['online', 'server'],
 	run: () => ({ kind: 'message', message: '' }),
 }
 
@@ -17,5 +18,6 @@ export const parodyAssistantPlugin: KaryPlugin = {
 	category: 'parody',
 	version: '1.0.0',
 	assistant: 'parody',
+	runtime: ['online'],
 	run: () => ({ kind: 'message', message: '' }),
 }

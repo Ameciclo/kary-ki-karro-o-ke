@@ -54,6 +54,7 @@ export const lrclibPlugin: KaryPlugin = {
 		'Busca por título/artista e importa letra sincronizada quando disponível. Envia apenas os parâmetros da busca.',
 	category: 'lyrics',
 	version: '1.0.0',
+	runtime: ['online'],
 
 	fields: (ctx) => [
 		{

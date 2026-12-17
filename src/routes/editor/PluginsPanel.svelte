@@ -1,8 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte'
 	import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon'
+	import MonitorIcon from 'phosphor-svelte/lib/MonitorIcon'
+	import HardDrivesIcon from 'phosphor-svelte/lib/HardDrivesIcon'
+	import GlobeIcon from 'phosphor-svelte/lib/GlobeIcon'
 	import { appSettings, createPluginContext, editorState, runPluginUpdate } from './state.svelte'
-	import { pluginCategoryLabels, pluginCategoryOrder, plugins } from '$lib/kary/plugins/registry'
+	import {
+		pluginCategoryLabels,
+		pluginCategoryOrder,
+		pluginRuntime,
+		plugins,
+	} from '$lib/kary/plugins/registry'
 	import type { KaryPlugin, PluginOption, PluginResult, PluginValue } from '$lib/kary/plugins/types'
 	import {
 		loadServiceRegistry,
@@ -64,6 +72,23 @@
 	})
 
 	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
+
+	const runtimeLabels: Record<string, { pt: string; en: string }> = {
+		local: { pt: 'roda no navegador', en: 'runs in the browser' },
+		server: { pt: 'usa o servidor local', en: 'uses the local server' },
+		online: { pt: 'acessa serviço na internet', en: 'reaches an online service' },
+	}
+
+	function runtimeIcon(runtime: string) {
+		if (runtime === 'server') return HardDrivesIcon
+		if (runtime === 'online') return GlobeIcon
+		return MonitorIcon
+	}
+
+	function runtimeTitle(runtime: string) {
+		const label = runtimeLabels[runtime]
+		return t(label.pt, label.en)
+	}
 	const plannedPlugins = [
 		{ id: 'pitch', pt: 'Correção de afinação', en: 'Pitch correction', category: 'audio' },
 		{ id: 'singing', pt: 'Cantor automático', en: 'Automatic singer', category: 'parody' },
@@ -273,7 +298,26 @@
 								{/if}
 								<span class="min-w-0 flex-1">
 									<span class="block text-sm font-medium text-zinc-100">{plugin.name}</span>
-									<span class="mt-0.5 block text-[11px] text-zinc-500">v{plugin.version}</span>
+									<span class="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-500">
+										<span
+											class="flex items-center gap-0.5"
+											title={pluginRuntime(plugin)
+												.map((rt) => runtimeTitle(rt))
+												.join(' · ')}
+										>
+											{#each pluginRuntime(plugin) as rt (rt)}
+												{@const Icon = runtimeIcon(rt)}
+												<Icon
+													class="size-3 {rt === 'server'
+														? 'text-amber-300/80'
+														: rt === 'online'
+															? 'text-sky-300/80'
+															: 'text-emerald-300/80'}"
+												/>
+											{/each}
+										</span>
+										v{plugin.version}
+									</span>
 								</span>
 							</button>
 						{/each}
@@ -292,11 +336,43 @@
 					{/if}
 				{/if}
 			{/each}
+			<div class="border-t border-zinc-800 px-3 py-2 text-[10px] text-zinc-500">
+				<span class="flex items-center gap-1"
+					><MonitorIcon class="size-3 text-emerald-300/80" />
+					{t('navegador', 'browser')}</span
+				>
+				<span class="mx-1">·</span>
+				<span class="flex items-center gap-1"
+					><HardDrivesIcon class="size-3 text-amber-300/80" />
+					{t('servidor local', 'local server')}</span
+				>
+				<span class="mx-1">·</span>
+				<span class="flex items-center gap-1"
+					><GlobeIcon class="size-3 text-sky-300/80" />
+					{t('internet', 'online')}</span
+				>
+			</div>
 		</aside>
 
 		<section class="min-h-0 overflow-y-auto rounded border border-zinc-800 bg-zinc-900/40 p-4">
 			{#if selected}
-				<h3 class="text-sm font-semibold text-zinc-100">{selected.name}</h3>
+				<div class="flex flex-wrap items-center gap-2">
+					<h3 class="text-sm font-semibold text-zinc-100">{selected.name}</h3>
+					{#each pluginRuntime(selected) as rt (rt)}
+						{@const Icon = runtimeIcon(rt)}
+						<span
+							class="flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px]
+								{rt === 'server'
+								? 'border-amber-800/60 bg-amber-950/30 text-amber-200'
+								: rt === 'online'
+									? 'border-sky-800/60 bg-sky-950/30 text-sky-200'
+									: 'border-emerald-800/60 bg-emerald-950/30 text-emerald-200'}"
+						>
+							<Icon class="size-3" />
+							{t(runtimeLabels[rt].pt, runtimeLabels[rt].en)}
+						</span>
+					{/each}
+				</div>
 				{#if selected.assistant}
 					{#key selected.id}<PromptAssistant kind={selected.assistant} />{/key}
 				{:else}

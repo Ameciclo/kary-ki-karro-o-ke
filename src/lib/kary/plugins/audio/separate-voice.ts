@@ -23,7 +23,7 @@ interface ChooseData {
 
 export const separateVoicePlugin: KaryPlugin = {
 	id: 'audio.separate-voice',
-	name: 'Separar voz (servidor)',
+	name: 'Separar voz',
 	description:
 		'Separa a voz do instrumental usando o servidor de processamento configurado (aba Plugins → servidores). Os resultados voltam como faixas novas do projeto — útil pra guia e pra base instrumental da paródia.',
 	category: 'audio',
