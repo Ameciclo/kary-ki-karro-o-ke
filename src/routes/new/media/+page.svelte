@@ -34,7 +34,7 @@
 	import { canCreateProject } from '../validation'
 	import { saveWizard } from '$lib/kary/wizard'
 	import { onDestroy } from 'svelte'
-	import ServersManager from '../../editor/ServersManager.svelte'
+	import AddServerDialog from '$lib/components/AddServerDialog.svelte'
 	import { loadServiceRegistry } from '$lib/kary/services/storage'
 	import { createJob, fetchJobFile, pollJob, searchSources } from '$lib/kary/services/client'
 	import type { DownloadSearchResult } from '$lib/kary/services/types'
@@ -67,7 +67,7 @@
 	let downloadStatus = $state('')
 	let downloadError = $state('')
 	let searchResults = $state<DownloadSearchResult[]>([])
-	let serversOpen = $state(false)
+	let addServerOpen = $state(false)
 	let registry = $state(loadServiceRegistry())
 	let serverId = $state('')
 	let aborter: AbortController | null = null
@@ -79,6 +79,10 @@
 	})
 	onMount(async () => {
 		storageBlocked = !(await opfsAvailable())
+	})
+	onMount(() => {
+		window.addEventListener('focus', refreshServers)
+		return () => window.removeEventListener('focus', refreshServers)
 	})
 	onDestroy(() => aborter?.abort())
 
@@ -535,26 +539,51 @@
 			{/if}
 			<label class="block space-y-1"
 				><span>{t('Servidor de download', 'Download server')}</span>
-				<select class="w-full rounded bg-zinc-800 px-3 py-2" bind:value={serverId}>
+				<select
+					class="w-full rounded bg-zinc-800 px-3 py-2"
+					value={serverId}
+					onchange={(e) => {
+						const value = e.currentTarget.value
+						if (value === '__add__') {
+							addServerOpen = true
+							e.currentTarget.value = serverId
+							return
+						}
+						serverId = value
+					}}
+				>
 					<option value="">{t('Nenhum servidor', 'No server')}</option>
 					{#each registry.servers as server (server.id)}<option value={server.id}
 							>{server.name}</option
 						>{/each}
+					<option value="__add__">+ {t('Adicionar servidor…', 'Add server…')}</option>
 				</select>
 			</label>
-			<button
-				type="button"
-				class="text-xs text-sky-300 hover:underline"
-				onclick={() => {
-					serversOpen = !serversOpen
-					if (!serversOpen) refreshServers()
-				}}
-			>
-				{serversOpen
-					? t('Fechar servidores', 'Close servers')
-					: t('Gerenciar servidores', 'Manage servers')}
-			</button>
-			{#if serversOpen}<ServersManager />{/if}
+			<div class="flex flex-wrap gap-3 text-xs">
+				<button
+					type="button"
+					class="text-sky-300 hover:underline"
+					onclick={() => (addServerOpen = true)}
+				>
+					+ {t('Adicionar servidor', 'Add server')}
+				</button>
+				<a
+					class="text-zinc-400 underline hover:text-zinc-200"
+					href="/install"
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					{t('Como instalar o servidor?', 'How to install the server?')}
+				</a>
+			</div>
+			{#if addServerOpen}<AddServerDialog
+					open
+					onclose={() => (addServerOpen = false)}
+					onadded={(id) => {
+						refreshServers()
+						serverId = id
+					}}
+				/>{/if}
 			<div class="flex flex-wrap gap-2">
 				<button
 					type="button"
