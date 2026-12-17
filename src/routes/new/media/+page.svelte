@@ -43,12 +43,16 @@
 		metadataSuggestions,
 		type MetadataSuggestion,
 	} from '$lib/kary/audio/metadata-suggestions'
+	import { opfsAvailable } from '$lib/kary/storage'
+	import StorageBlockedBanner from '../../StorageBlockedBanner.svelte'
+	import { onMount } from 'svelte'
 
 	let files = $state(browser ? new DataTransfer().files : (null! as FileList))
 	let fileInput = $state<HTMLInputElement>()
 	let availableStorage = $state<number>()
 	let copying = $state(false)
 	let creating = $state(false)
+	let storageBlocked = $state(false)
 	let previewDialog = $state<ReturnType<typeof PreviewDialog>>()
 	let titleSuggestions = $state<MetadataSuggestion[]>([])
 	let artistSuggestions = $state<MetadataSuggestion[]>([])
@@ -72,6 +76,9 @@
 		if (!serverId && registry.servers.length)
 			serverId =
 				registry.serviceDefaults.download ?? registry.defaultServerId ?? registry.servers[0].id
+	})
+	onMount(async () => {
+		storageBlocked = !(await opfsAvailable())
 	})
 	onDestroy(() => aborter?.abort())
 
@@ -264,6 +271,7 @@
 
 	async function createNewProject(withWizard = false) {
 		if (
+			storageBlocked ||
 			!canCreateProject(
 				newProjectData.title,
 				newProjectData.artist,
@@ -366,7 +374,10 @@
 			await goto(resolve('/editor'))
 		} catch (e) {
 			console.error('Failed to create project:', e)
-			toast.error(t('Falha ao criar o projeto.', 'Failed to create project.'))
+			toast.error(
+				t('Falha ao criar o projeto.', 'Failed to create project.') +
+					` ${e instanceof Error ? e.message : String(e)}`,
+			)
 		} finally {
 			creating = false
 		}
@@ -374,6 +385,7 @@
 </script>
 
 <section class="mb-2 space-y-1 text-pretty">
+	<StorageBlockedBanner />
 	<h1 class="text-3xl font-semibold text-zinc-50">{t('Novo projeto', 'New project')}</h1>
 
 	<div class="space-y-3 py-4">
@@ -647,11 +659,12 @@
 <Button
 	primary
 	class="mt-2"
-	disabled={!canCreateProject(
-		newProjectData.title,
-		newProjectData.artist,
-		copying || downloadBusy || creating,
-	)}
+	disabled={storageBlocked ||
+		!canCreateProject(
+			newProjectData.title,
+			newProjectData.artist,
+			copying || downloadBusy || creating,
+		)}
 	onclick={() => createNewProject(false)}
 >
 	{creating ? t('Criando...', 'Creating...') : t('Criar e abrir editor', 'Create and open editor')}
@@ -659,11 +672,12 @@
 </Button>
 <Button
 	class="mt-2"
-	disabled={!canCreateProject(
-		newProjectData.title,
-		newProjectData.artist,
-		copying || downloadBusy || creating,
-	)}
+	disabled={storageBlocked ||
+		!canCreateProject(
+			newProjectData.title,
+			newProjectData.artist,
+			copying || downloadBusy || creating,
+		)}
 	onclick={() => createNewProject(true)}
 >
 	{t('Continuar com assistente', 'Continue with wizard')}

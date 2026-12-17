@@ -240,6 +240,12 @@
 				</p>
 				<p class="text-zinc-500">
 					{t(
+						'Esqueceu o token? Ele fica salvo na instalação: cat ki-karro-oke-server/.env (linha KIKARRO_TOKEN=).',
+						'Forgot the token? It is stored in the install: cat ki-karro-oke-server/.env (line KIKARRO_TOKEN=).',
+					)}
+				</p>
+				<p class="text-zinc-500">
+					{t(
 						'GPU NVIDIA: acrescente --gpu (exige NVIDIA Container Toolkit).',
 						'NVIDIA GPU: add --gpu (requires NVIDIA Container Toolkit).',
 					)}

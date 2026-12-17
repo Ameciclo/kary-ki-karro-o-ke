@@ -24,6 +24,19 @@ const LAST_PROJECT_KEY = 'lastOpenedProject'
 // Directory helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * Whether the browser allows the origin-private filesystem this app depends on.
+ * Private/incognito windows (notably Firefox) may block it with a SecurityError.
+ */
+export async function opfsAvailable(): Promise<boolean> {
+	try {
+		await navigator.storage.getDirectory()
+		return true
+	} catch {
+		return false
+	}
+}
+
 async function getProjectsDir(): Promise<FileSystemDirectoryHandle> {
 	const root = await navigator.storage.getDirectory()
 	return root.getDirectoryHandle(PROJECTS_DIR, { create: true })

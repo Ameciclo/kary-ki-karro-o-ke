@@ -10,13 +10,13 @@ prévia e exportação). O servidor só é necessário para os plugins marcados 
 
 ## 1. Requisitos
 
-| Item | Mínimo | Observações |
-| --- | --- | --- |
-| Navegador | Chrome/Chromium ou Firefox recentes | Precisa de acesso a `localhost` |
-| Node/Bun | Bun ≥ 1.x (ou Node ≥ 20) | Para rodar o editor em desenvolvimento |
-| Docker | Docker Engine + plugin `compose` | Só para o servidor de processamento |
-| Disco | ~10 GB livres | Imagens + modelos (DreamShaper ~5 GB, Ollama ~2 GB, Whisper ~0,5 GB) |
-| Memória | 8 GB de RAM | Geração de capa em CPU usa bastante RAM |
+| Item      | Mínimo                              | Observações                                                          |
+| --------- | ----------------------------------- | -------------------------------------------------------------------- |
+| Navegador | Chrome/Chromium ou Firefox recentes | Precisa de acesso a `localhost`                                      |
+| Node/Bun  | Bun ≥ 1.x (ou Node ≥ 20)            | Para rodar o editor em desenvolvimento                               |
+| Docker    | Docker Engine + plugin `compose`    | Só para o servidor de processamento                                  |
+| Disco     | ~10 GB livres                       | Imagens + modelos (DreamShaper ~5 GB, Ollama ~2 GB, Whisper ~0,5 GB) |
+| Memória   | 8 GB de RAM                         | Geração de capa em CPU usa bastante RAM                              |
 
 Verifique o Docker:
 
@@ -94,6 +94,13 @@ Isso evita esperas na primeira separação/transcrição/capa.
 
 ## Solução de problemas
 
+- **Janela anônima/privativa:** alguns navegadores (notadamente o Firefox) bloqueiam
+  o armazenamento local nessas janelas — o app avisa e não deixa criar projetos.
+  Para testar o fluxo "sem servidor", use uma janela **normal** e remova o servidor
+  no painel, em vez de usar uma janela anônima.
+- **Esqueceu o token do servidor?** Ele fica salvo na instalação:
+  `cat ki-karro-oke-server/.env` (linha `KIKARRO_TOKEN=`), ou no
+  `ki-karro-oke-server/README.md`.
 - **"Serviço desconhecido"** ao usar um plugin → a instalação local é antiga.
   Rode de novo `bash scripts/install-ki-karro-oke-server.sh` (o token é mantido)
   e aguarde o rebuild.
