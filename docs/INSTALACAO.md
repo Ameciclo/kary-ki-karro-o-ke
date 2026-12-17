@@ -38,6 +38,17 @@ bun install
 bun run dev
 ```
 
+Por padrão, esse comando disponibiliza o editor também na rede local. Use-o
+apenas em uma rede confiável: outras pessoas na rede podem acessar o servidor de
+desenvolvimento, que não é protegido por senha. Não exponha a porta à internet.
+Para limitar o acesso ao próprio computador, use `bun run dev:local`.
+
+O Vite mostra os endereços de rede disponíveis no terminal. Em outro computador,
+o navegador usa seu próprio armazenamento; além disso, o endereço HTTP da rede
+pode não ser considerado seguro pelo navegador, impedindo armazenamento de
+projetos, gravação e outros recursos. Um endereço `localhost` usado em outro
+computador aponta para esse outro computador, não para o servidor da Ameciclo.
+
 Abra o endereço mostrado no terminal (normalmente `http://localhost:5173`).
 Em navegadores que resolvem nomes `.localhost`, também é possível usar
 `http://karaoke.localhost:5173` — se o terminal mostrar outra porta, use essa

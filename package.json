@@ -5,7 +5,8 @@
 	"type": "module",
 	"license": "GPL-3.0-or-later",
 	"scripts": {
-		"dev": "vite dev",
+		"dev": "vite dev --host",
+		"dev:local": "vite dev --host 127.0.0.1",
 		"build": "vite build",
 		"build:native": "./scripts/build-native.sh",
 		"preview": "vite preview",
