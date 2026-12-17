@@ -23,6 +23,7 @@ class ServerSetupTest(unittest.TestCase):
         source = script.split('cat > "$DEST/app/main.py" <<\'PYEOF\'\n', 1)[1].split("\nPYEOF\n", 1)[0]
         (temp / "main.py").write_text(source)
         (temp / "setup.html").write_text((ROOT / "scripts/server-setup.html").read_text())
+        (temp / "favicon.svg").write_bytes((ROOT / "static/favicon.svg").read_bytes())
         cls.env = patch.dict(os.environ, {
             "KIKARRO_TOKEN": "test-token",
             "KIKARRO_DATA_DIR": str(temp / "data"),
@@ -47,6 +48,11 @@ class ServerSetupTest(unittest.TestCase):
         self.assertIn("Configure seu servidor", page.text)
         self.assertEqual(page.headers["cache-control"], "no-store")
         self.assertIn("frame-ancestors 'none'", page.headers["content-security-policy"])
+        self.assertIn('href="/favicon.svg"', page.text)
+        icon = self.client.get("/favicon.svg")
+        self.assertEqual(icon.status_code, 200)
+        self.assertTrue(icon.headers["content-type"].startswith("image/svg+xml"))
+        self.assertEqual(icon.content, (ROOT / "static/favicon.svg").read_bytes())
         self.assertEqual(self.client.get("/jobs").status_code, 401)
         self.assertEqual(self.client.post("/jobs", data={"service": "install-models"}).status_code, 401)
 
