@@ -8,11 +8,15 @@
 		<script>
 			try {
 				const saved = JSON.parse(localStorage.getItem('appSettings') || '{}')
-				const theme = saved.theme === 'light' || saved.theme === 'ameciclo' ? saved.theme : 'dark'
+				const theme =
+					saved.theme === 'light' || saved.theme === 'dark' || saved.theme === 'ameciclo'
+						? saved.theme
+						: 'ameciclo'
 				document.documentElement.dataset.theme = theme
 				document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark'
 			} catch {
-				document.documentElement.dataset.theme = 'dark'
+				document.documentElement.dataset.theme = 'ameciclo'
+				document.documentElement.style.colorScheme = 'dark'
 			}
 		</script>
 		%sveltekit.head%

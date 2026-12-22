@@ -13,7 +13,7 @@ export type AppTheme = 'dark' | 'light' | 'ameciclo'
 export interface AppSettings {
 	/** UI language (default: pt-BR). */
 	language: AppLanguage
-	/** Visual theme (default: dark). */
+	/** Visual theme (default: ameciclo). */
 	theme: AppTheme
 	/** Whether the editor exposes the second (parody) lyrics version and its tools. */
 	parodyMode: boolean
@@ -43,7 +43,7 @@ export interface AppSettings {
 
 const defaults: AppSettings = {
 	language: 'pt',
-	theme: 'dark',
+	theme: 'ameciclo',
 	parodyMode: false,
 	audioOffsetMs: 0,
 	leftPanelWidth: 480,
