@@ -4,8 +4,14 @@
 	const t = (pt: string, en: string) => (appSettings.language === 'pt' ? pt : en)
 
 	import OffsetCalibrationDialog from './OffsetCalibrationDialog.svelte'
+	import ThemeSelector from '$lib/components/ThemeSelector.svelte'
 
 	let calibrationDialog = $state<ReturnType<typeof OffsetCalibrationDialog>>()
+
+	function changeTheme(theme: typeof appSettings.theme) {
+		appSettings.theme = theme
+		saveAppSettings()
+	}
 </script>
 
 <div class="p-4">
@@ -13,6 +19,16 @@
 		{@const style = editorState.project.style}
 		{@const overlay = editorState.project.overlay}
 		<div class="space-y-8">
+			<fieldset class="space-y-2">
+				<legend class="font-semibold text-zinc-300">{t('Aparência', 'Appearance')}</legend>
+				<span class="block text-xs text-zinc-400">{t('Tema do site', 'Site theme')}</span>
+				<ThemeSelector
+					value={appSettings.theme}
+					language={appSettings.language}
+					onChange={changeTheme}
+				/>
+			</fieldset>
+
 			<fieldset class="space-y-2">
 				<legend class="font-semibold text-zinc-300">{t('Projeto', 'Project')}</legend>
 				<label class="block">

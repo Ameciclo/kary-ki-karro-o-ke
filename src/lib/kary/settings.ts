@@ -8,9 +8,13 @@ const SETTINGS_KEY = 'appSettings'
 
 export type AppLanguage = 'pt' | 'en'
 
+export type AppTheme = 'dark' | 'light' | 'ameciclo'
+
 export interface AppSettings {
 	/** UI language (default: pt-BR). */
 	language: AppLanguage
+	/** Visual theme (default: dark). */
+	theme: AppTheme
 	/** Whether the editor exposes the second (parody) lyrics version and its tools. */
 	parodyMode: boolean
 	/** Audio offset in milliseconds (positive = audio behind video). */
@@ -39,6 +43,7 @@ export interface AppSettings {
 
 const defaults: AppSettings = {
 	language: 'pt',
+	theme: 'dark',
 	parodyMode: false,
 	audioOffsetMs: 0,
 	leftPanelWidth: 480,
@@ -59,7 +64,11 @@ export function loadSettings(): AppSettings {
 		const raw = localStorage.getItem(SETTINGS_KEY)
 		if (!raw) return { ...defaults }
 		const parsed = JSON.parse(raw) as Partial<AppSettings>
-		return { ...defaults, ...parsed }
+		const theme: AppTheme =
+			parsed.theme === 'light' || parsed.theme === 'ameciclo' || parsed.theme === 'dark'
+				? parsed.theme
+				: defaults.theme
+		return { ...defaults, ...parsed, theme }
 	} catch {
 		return { ...defaults }
 	}
